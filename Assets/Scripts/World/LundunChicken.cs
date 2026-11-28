@@ -22,6 +22,8 @@ public class LundunChicken : MonoBehaviour
 
     public class Shop { public int brand; public Vector3 at, outward, along; public Quaternion rot; public GameObject go; public Vector3 Door { get { return at + along * 2.2f + outward * 0.9f; } } }
     private readonly List<Shop> shops = new List<Shop>();
+    /// G8.4a Pass 0: the shops (read-only use: the evening groups stand outside them).
+    public IList<Shop> All { get { return shops; } }
 
     private GameObject buttonGo;
     private TextMeshProUGUI label;

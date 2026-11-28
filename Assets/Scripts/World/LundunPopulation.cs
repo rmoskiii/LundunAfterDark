@@ -7,6 +7,11 @@ using UnityEngine;
 /// put away again once they're far behind you and unseen, so nothing far away costs battery.
 /// People are reused (pooled) instead of created/destroyed, so there are no hitches.
 /// R2 (traffic) and R4 (more people) plug into the same budget.
+/// G8.4a Pass 0 (a busier city): more people (Low 14, Medium 28, High 40), packed closer to James (they appear 30–80 m
+/// away and are put away beyond 105 m, so the same people fill about half the area), and London's own day: full in the
+/// day with rush-hour peaks, busiest in the evening (7pm to midnight), still busy at 1am, quiet only 3–5am. People only
+/// (PeopleFactor); traffic keeps its own curve (TimeOfDayFactor). Groups outside pubs and chicken shops in the evening
+/// (LundunNightGroups) share the budget. The frame-rate safety net (Scale) is unchanged.
 public class LundunPopulation : MonoBehaviour
 {
     public enum Budget { Low, Medium, High }
@@ -23,9 +28,13 @@ public class LundunPopulation : MonoBehaviour
     [SerializeField] private RuntimeAnimatorController peopleController;
     [Tooltip("How strongly districts prefer their own look (Ped_Suit_* in Knightsbury, Ped_Street_* on the estate / Peckam, Ped_Work_* at the warehouses)")]
     [SerializeField, Range(0f, 1f)] private float districtFlavour = 0.6f;
+    [Tooltip("Parked cars still use this as their nearest spot")]
     [SerializeField] private float spawnNearest = 45f;
-    [SerializeField] private float spawnFarthest = 110f;
-    [SerializeField] private float despawnBeyond = 140f;
+    // G8.4a Pass 0: spawnFarthest (110) and despawnBeyond (140) were for people only: replaced by the three below
+    [Header("G8.4a Pass 0: people closer in (new names, so the scene's old 45 / 110 / 140 don't apply)")]
+    [SerializeField] private float pedSpawnNearest = 30f;
+    [SerializeField] private float pedSpawnFarthest = 80f;
+    [SerializeField] private float pedDespawnBeyond = 105f;
     [SerializeField] private float tickEvery = 0.25f;       // how often the manager thinks (not every frame)
     [SerializeField] private int spawnsPerTick = 2;
 
@@ -83,7 +92,8 @@ public class LundunPopulation : MonoBehaviour
     [SerializeField] private bool showStats = true;
 
     // Budgets: pedestrians, moving cars, parked cars, buses (cars/buses used from R2)
-    static readonly int[,] Budgets = { { 10, 3, 5, 1 }, { 18, 6, 9, 2 }, { 26, 9, 14, 2 } };
+    // G8.4a Pass 0: pedestrians 10 / 18 / 26 → 14 / 28 / 40 (cars and buses unchanged)
+    static readonly int[,] Budgets = { { 14, 3, 5, 1 }, { 28, 6, 9, 2 }, { 40, 9, 14, 2 } };
 
     public int PedestrianBudget { get { return Budgets[(int)budget, 0]; } }
     public int MovingCarBudget { get { return Mathf.RoundToInt(Budgets[(int)budget, 1] * trafficDensity); } }
@@ -93,6 +103,8 @@ public class LundunPopulation : MonoBehaviour
     public float Scale { get; private set; }
     /// Busier at rush hour, quiet at 3am.
     public float TimeOfDayFactor { get; private set; }
+    /// G8.4a Pass 0: how busy the pavements are at this hour (people only; London's day and night).
+    public float PeopleFactor { get; private set; }
 
     class Ped { public GameObject go; public Health health; public Renderer[] renderers; public bool active; public UnityEngine.AI.NavMeshAgent agent; }
 
@@ -115,7 +127,7 @@ public class LundunPopulation : MonoBehaviour
     private static readonly string[] ParkClasses = { "street", "arterial" };
     private readonly Dictionary<Material, Material[]> paintCache = new Dictionary<Material, Material[]>();
 
-    void Awake() { Instance = this; Scale = 1f; TimeOfDayFactor = 1f; if (gunModel != null) LundunAngryDriver.GunModel = gunModel; }
+    void Awake() { Instance = this; Scale = 1f; TimeOfDayFactor = 1f; PeopleFactor = 1f; if (gunModel != null) LundunAngryDriver.GunModel = gunModel; }
     void OnDestroy() { if (Instance == this) Instance = null; }
 
     void Start()
@@ -126,6 +138,7 @@ public class LundunPopulation : MonoBehaviour
         if (GetComponent<LundunBusPassengers>() == null) gameObject.AddComponent<LundunBusPassengers>();   // L5
         if (GetComponent<LundunHomeless>() == null) gameObject.AddComponent<LundunHomeless>();             // L6
         if (GetComponent<LundunCyclists>() == null) gameObject.AddComponent<LundunCyclists>();             // cyclists on hire bikes
+        if (GetComponent<LundunNightGroups>() == null) gameObject.AddComponent<LundunNightGroups>();       // G8.4a Pass 0
         if (showStats) MakeStats();
     }
 
@@ -140,14 +153,17 @@ public class LundunPopulation : MonoBehaviour
         if (vehicles == null) { vehicles = FindAnyObjectByType<VehicleSystem>(); if (vehicles == null) return; }
 
         Adapt();
-        TimeOfDayFactor = DensityAt(LundunClock.Instance != null ? LundunClock.Instance.Hour : 22f);
+        float hourNow = LundunClock.Instance != null ? LundunClock.Instance.Hour : 22f;
+        TimeOfDayFactor = DensityAt(hourNow);
+        PeopleFactor = PeopleAt(hourNow);                                         // G8.4a Pass 0
 
         Vector3 player = vehicles.PlayerTarget.position;
-        int target = Mathf.RoundToInt(PedestrianBudget * Scale * TimeOfDayFactor * StreetBusy(player));
+        int target = Mathf.RoundToInt(PedestrianBudget * Scale * PeopleFactor * StreetBusy(player));     // G8.4a Pass 0: PeopleFactor
         target = Mathf.Max(0, target - LundunGangs.ActiveMembers);              // R4a: gang members share the budget
         target = Mathf.Max(0, target - LundunBusPassengers.Active);             // L5: so do people at the bus stops
         target = Mathf.Max(0, target - LundunHomeless.Active);                  // L6: and people sleeping rough
         target = Mathf.Max(0, target - LundunCyclists.Active);                  // and cyclists
+        target = Mathf.Max(0, target - LundunNightGroups.Active);               // G8.4a Pass 0: and the evening groups
         TickPedestrians(player, target);
         int movingTarget = Mathf.RoundToInt(MovingCarBudget * Scale * TimeOfDayFactor);
         // v53: more cars are left parked up at night (when there's less traffic to take one from)
@@ -160,6 +176,7 @@ public class LundunPopulation : MonoBehaviour
             stats.text = Mathf.RoundToInt(1f / frameAvg) + " fps   people " + activeCount + "/" + target
                        + "   traffic " + movingCount + "/" + movingTarget + "   parked " + parkedCount + "/" + parkedTarget
                        + "   buses " + busCount + "/" + busTarget
+                       + "   groups " + LundunNightGroups.Active
                        + "   scale " + Scale.ToString("0.00");
     }
 
@@ -404,7 +421,7 @@ public class LundunPopulation : MonoBehaviour
             bool seen = Seen(p, cam);
             // dead bodies: remove once nobody's looking; the living: put away when far and unseen
             if (dead && !seen && d > 40f) { Destroy(p.go); peds.RemoveAt(i); continue; }
-            if (!dead && d > despawnBeyond && !seen) { p.go.SetActive(false); p.active = false; continue; }
+            if (!dead && d > pedDespawnBeyond && !seen) { p.go.SetActive(false); p.active = false; continue; }
             if (!dead) activeCount++;
         }
         // too many (budget shrank): put away the farthest unseen ones
@@ -1020,7 +1037,7 @@ public class LundunPopulation : MonoBehaviour
         for (int attempt = 0; attempt < 6; attempt++)
         {
             NavPoint p, dir; double halfWidth, pave;
-            if (!nav.Graph.RandomRoadPoint(new NavPoint(player.x, player.z), spawnNearest, spawnFarthest, rng, true, out p, out dir, out halfWidth, out pave)) return false;
+            if (!nav.Graph.RandomRoadPoint(new NavPoint(player.x, player.z), pedSpawnNearest, pedSpawnFarthest, rng, true, out p, out dir, out halfWidth, out pave)) return false;
             float side = rng.NextDouble() < 0.5 ? -1f : 1f;
             Vector3 left = new Vector3(-(float)dir.z, 0f, (float)dir.x);
             Vector3 c = new Vector3((float)p.x, 0.5f, (float)p.z) + left * side * (float)(halfWidth + pave * 0.5);
@@ -1043,6 +1060,18 @@ public class LundunPopulation : MonoBehaviour
 
     // ------------------------------------------------------------------ budget helpers
     /// How busy the streets are at a given hour (0..1).
+    /// G8.4a Pass 0: people on the pavements by hour (1 = the old daytime full). Rush hours 110%, the evening 110%
+    /// (7pm to 11.30pm), midnight 100%, 1am 90%, 3–5am 50%, 6am 70%.
+    public static float PeopleAt(float h)
+    {
+        float[] hours = { 0f, 1f, 3f, 5f, 6f, 8f, 9.5f, 16.5f, 17.5f, 19f, 23.5f, 24f };
+        float[] dens = { 1f, 0.9f, 0.5f, 0.5f, 0.7f, 1.1f, 1f, 1f, 1.1f, 1.1f, 1.1f, 1f };
+        h = Mathf.Repeat(h, 24f);
+        for (int i = 0; i + 1 < hours.Length; i++)
+            if (h <= hours[i + 1]) return Mathf.Lerp(dens[i], dens[i + 1], Mathf.InverseLerp(hours[i], hours[i + 1], h));
+        return dens[0];
+    }
+
     public static float DensityAt(float h)
     {
         float[] hours = { 0f, 3f, 5f, 7f, 9f, 12f, 17f, 19f, 22f, 24f };
