@@ -120,7 +120,8 @@ public partial class LundunSettings : MonoBehaviour
     }
 
     // leaving the app pauses the game
-    void OnApplicationPause(bool paused) { if (paused) Open(); }
+    void OnApplicationPause(bool paused) { if (paused) { backgrounding = true; Open(); backgrounding = false; } }
+    bool backgrounding;                                                             // G8.1c: iOS paused us (no pause clip)
 
     void Update()
     {
@@ -130,6 +131,14 @@ public partial class LundunSettings : MonoBehaviour
         if (pauseButton.gameObject.activeSelf != show) pauseButton.gameObject.SetActive(show);
         if (IsOpen && fpsNote != null && Time.unscaledTime % 0.5f < Time.unscaledDeltaTime) fpsNote.text = FpsNoteText();
         if (IsOpen && shareLabel != null) shareLabel.text = LundunShareCard.Instance != null && LundunShareCard.Instance.Busy ? "PREPARING…" : "SHARE";   // G8.1a
+        if (IsOpen && clipButton != null)                                                                       // G8.1c
+        {
+            bool shown = LundunClips.PauseButtonShown;
+            if (clipButton.gameObject.activeSelf != shown) clipButton.gameObject.SetActive(shown);
+            if (shown) clipLabel.text = LundunClips.PauseButtonLabel;
+            if (clipsNote != null) { string m = ClipsNoteText(); if (clipsNote.text != m) clipsNote.text = m; }
+            if (groups.ContainsKey("clips")) Mark("clips", LundunClips.ShownOn ? 0 : 1);
+        }
     }
 
     // ------------------------------------------------------------------ open / close
@@ -139,6 +148,7 @@ public partial class LundunSettings : MonoBehaviour
         if (VehicleSystem.Locked || (PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead)) return;
         if (LundunFullMap.Instance != null && LundunFullMap.Instance.IsOpen) return;
         if (LundunWeapons.Instance != null) LundunWeapons.Instance.CloseWheel(false);     // G2: never stay in slow-mo
+        LundunClips.PauseOpened(!backgrounding);                                      // G8.1c: the clip ends here (before the menu is drawn)
         IsOpen = true;
         prevTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
         Time.timeScale = 0f;
@@ -161,6 +171,16 @@ public partial class LundunSettings : MonoBehaviour
     void SetRadio(int i) { LundunRadio.Setting = (RadioSetting)i; RefreshButtons(); }  // G8.2a: ON / STREAMER-SAFE / OFF
 
     private RectTransform footageButton;                                            // G8.1b: LAST FOOTAGE
+
+    // G8.1c: CLIPS (DISPLAY tab) and SAVE CLIP (beside the panel, top left; only while a clip from this pause exists)
+    private RectTransform clipButton;
+    private TextMeshProUGUI clipLabel, clipsNote;
+    void SetClips(int i) { LundunClips.SetWanted(i == 0); RefreshButtons(); }
+    static string ClipsNoteText()
+    {
+        string m = LundunClips.Instance != null ? LundunClips.Instance.Message : "";
+        return !string.IsNullOrEmpty(m) ? m : "SAVE CLIP keeps the last 15 s before you paused. Tip: RADIO STREAMER-SAFE keeps the music clip-safe.";
+    }
 
     public void Resume()
     {
@@ -301,7 +321,7 @@ public partial class LundunSettings : MonoBehaviour
         Image dim = menu.AddComponent<Image>(); dim.color = new Color(0f, 0.01f, 0.03f, 0.72f);       // blocks touches to the game
 
         panel = Rect("Panel", mr);
-        panel.sizeDelta = new Vector2(1000f, 1216f);                                    // v50: room for CAMERA and the guide; G8.1a: + INCIDENT POP-UP; G8.2a: + RADIO
+        panel.sizeDelta = new Vector2(1000f, 1216f + (LundunClips.CanClip ? 138f : 0f));   // v50: room for CAMERA and the guide; G8.1a: + INCIDENT POP-UP; G8.2a: + RADIO; G8.1c: + CLIPS and its note
         Image pi = panel.gameObject.AddComponent<Image>();
         pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
 
@@ -334,6 +354,22 @@ public partial class LundunSettings : MonoBehaviour
         shareLabel.fontSize = 22f;
         shareButton.gameObject.SetActive(false);
 
+        // G8.1c: SAVE CLIP, just outside the panel's top-left corner (the top row is full); scales with the panel
+        if (LundunClips.CanClip)
+        {
+            clipButton = Rect("SaveClip", panel);
+            clipButton.anchorMin = clipButton.anchorMax = new Vector2(0f, 1f); clipButton.pivot = new Vector2(1f, 1f);
+            clipButton.anchoredPosition = new Vector2(-20f, -22f); clipButton.sizeDelta = new Vector2(250f, 66f);
+            Image cbi = clipButton.gameObject.AddComponent<Image>();
+            cbi.sprite = LundunHudArt.Pill; cbi.type = Image.Type.Sliced; cbi.pixelsPerUnitMultiplier = 0.67f; cbi.color = Ink;
+            Button cbb = clipButton.gameObject.AddComponent<Button>(); cbb.targetGraphic = cbi;
+            cbb.onClick.AddListener(() => { LundunClips.SavePauseClip(clipButton); LundunHaptics.Light(); });
+            clipButton.gameObject.AddComponent<LundunPressFX>();
+            clipLabel = LundunCctvClips.ShareLabel(clipButton);
+            clipLabel.text = "SAVE CLIP"; clipLabel.fontSize = 22f;
+            clipButton.gameObject.SetActive(false);
+        }
+
         // A3: tabs, DISPLAY and CONTROLS; V3: CREDITS
         if (LundunGame.IsStory) Tabs(panel, new[] { "DISPLAY", "CONTROLS", "CREW", "MISSIONS", "DAILY", "CREDITS" }, -104f, new[] { 0, 1, 3, 4, 5, 2 });   // S5: CREW, S6: MISSIONS, S8: DAILY
         else Tabs(panel, new[] { "DISPLAY", "CONTROLS", "CREDITS" }, -104f);
@@ -353,6 +389,11 @@ public partial class LundunSettings : MonoBehaviour
         Row(dt, "INCIDENT POP-UP", "popup", new[] { "ON", "OFF" }, SetPopUp, ref y);                       // G8.1a: only the pop-up; the pause menu keeps FOOTAGE and SHARE
         Row(dt, "RADIO", "radio", new[] { "ON", "STREAMER-SAFE", "OFF" }, SetRadio, ref y);                 // G8.2a: STREAMER-SAFE plays only the approved list
         foreach (Image ri in groups["radio"]) { TextMeshProUGUI rt = ri.GetComponentInChildren<TextMeshProUGUI>(); if (rt != null) { rt.fontSize = 20f; rt.characterSpacing = 1f; } }
+        if (LundunClips.CanClip)                                                                             // G8.1c: iPhone (and the Editor, simulated)
+        {
+            Row(dt, "CLIPS", "clips", new[] { "ON", "OFF" }, SetClips, ref y);
+            clipsNote = Note(dt, ClipsNoteText(), ref y);
+        }
 
         y = -196f;
         Row(ct, "STEERING", "steering", new[] { "PAD", "ARROWS", "POINT" }, SetSteering, ref y);       // L1
@@ -548,6 +589,7 @@ public partial class LundunSettings : MonoBehaviour
         Mark("camera", CameraFollow.Mode);
         Mark("popup", LundunCctvClips.PopUpOn ? 0 : 1);                             // G8.1a
         Mark("radio", (int)LundunRadio.Setting);                                    // G8.2a
+        Mark("clips", LundunClips.ShownOn ? 0 : 1);                                  // G8.1c
         if (lookValue != null) lookValue.text = lookSpeed.ToString("0.0") + "×";
         if (aimValue != null) aimValue.text = Mathf.RoundToInt(aimSpeed * 100f) + "%";
     }

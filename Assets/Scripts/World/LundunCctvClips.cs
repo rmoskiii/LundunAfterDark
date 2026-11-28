@@ -31,6 +31,8 @@ using UnityEngine.UI;
 ///               unlock after the respawn fade, 8 s. Only for incidents that settle the moment they close, outside a
 ///               mission; never during a mission (a passed mission's cards are on the pause menu's SHARE; VOID never).
 ///               INCIDENT POP-UP (DISPLAY tab) switches only this pop-up off: the pause menu still has everything.
+///   G8.1c: a third button, SAVE CLIP, while CLIPS is buffering (LundunClips): the last 15 s up to the tap. It never
+///               decides when the pop-up appears (the rules above are unchanged); the pop-up stays while a clip saves.
 /// Readout (Editor and development builds): "[Replays] ring … · clips … · held …" each time a clip is kept or freed.
 public class LundunCctvClips : MonoBehaviour
 {
@@ -54,9 +56,9 @@ public class LundunCctvClips : MonoBehaviour
 
     Canvas hud; GameObject prompt; float promptUntil; string promptId;
     // G8.1a: the incident pop-up's parts, and a WASTED / BUSTED pop-up waiting for the respawn
-    TextMeshProUGUI promptTitle, shareLabel;
+    TextMeshProUGUI promptTitle, shareLabel, clipLabel;      // G8.1c: clipLabel
     Image[] promptStars;
-    RectTransform footageRect, shareRect;
+    RectTransform footageRect, shareRect, clipRect, panelRect;   // G8.1c: clipRect, panelRect
     string pendingId; bool pendingSawLock; float pendingUnlockedAt = -1f, pendingSince;
     const float AfterRespawn = 1.6f, ArrestPromptFor = 8f, PendingGiveUp = 40f;
 
@@ -297,6 +299,10 @@ public class LundunCctvClips : MonoBehaviour
         {
             bool sharing = LundunShareCard.Instance != null && LundunShareCard.Instance.Busy;
             if (shareLabel != null) shareLabel.text = sharing ? "PREPARING…" : "SHARE";
+            bool clipping = LundunClips.Instance != null && LundunClips.Instance.Busy;                     // G8.1c
+            if (clipLabel != null) clipLabel.text = LundunClips.PopUpButtonLabel;
+            if (clipRect != null && !clipping && clipRect.gameObject.activeSelf != LundunClips.PopUpButtonShown) LayoutButtons();
+            sharing = sharing || clipping;
             bool dead = PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead;
             LundunIncident r = LundunIncidents.Get(promptId);
             bool usable = r != null && (Clip(promptId) != null || (LundunShareCard.Eligible(r) && LundunShareCard.CanShare));
@@ -338,15 +344,33 @@ public class LundunCctvClips : MonoBehaviour
         int stars = Mathf.Clamp(r.peakStars, 0, promptStars.Length);
         for (int i = 0; i < promptStars.Length; i++) promptStars[i].gameObject.SetActive(i < stars);
 
-        // the buttons: ▶ FOOTAGE and / or SHARE
+        LayoutButtons();
+        prompt.SetActive(true);
+    }
+
+    /// The buttons: ▶ FOOTAGE and / or SHARE, and G8.1c's SAVE CLIP (with three, the panel widens to the left).
+    void LayoutButtons()
+    {
+        string id = promptId;
+        LundunIncident r = LundunIncidents.Get(id);
         bool footage = Clip(id) != null;
-        bool share = LundunShareCard.Eligible(r) && LundunShareCard.CanShare;
+        bool share = r != null && LundunShareCard.Eligible(r) && LundunShareCard.CanShare;
+        bool clip = clipRect != null && LundunClips.PopUpButtonShown;
         footageRect.gameObject.SetActive(footage);
         shareRect.gameObject.SetActive(share);
-        if (footage && share) { footageRect.anchoredPosition = new Vector2(-150f, 22f); shareRect.anchoredPosition = new Vector2(150f, 22f); }
-        else if (footage) footageRect.anchoredPosition = new Vector2(0f, 22f);
-        else if (share) shareRect.anchoredPosition = new Vector2(0f, 22f);
-        prompt.SetActive(true);
+        if (clipRect != null) clipRect.gameObject.SetActive(clip);
+        System.Collections.Generic.List<RectTransform> on = new System.Collections.Generic.List<RectTransform>();
+        if (footage) on.Add(footageRect);
+        if (share) on.Add(shareRect);
+        if (clip) on.Add(clipRect);
+        bool three = on.Count == 3;
+        panelRect.sizeDelta = new Vector2(three ? 840f : 640f, 196f);
+        float w = three ? 250f : 280f, step = three ? 265f : 300f;
+        for (int i = 0; i < on.Count; i++)
+        {
+            on[i].sizeDelta = new Vector2(w, 76f);
+            on[i].anchoredPosition = new Vector2((i - (on.Count - 1) * 0.5f) * step, 22f);
+        }
     }
 
     void HidePrompt() { if (prompt != null) prompt.SetActive(false); }
@@ -366,6 +390,7 @@ public class LundunCctvClips : MonoBehaviour
         GameObject pg = new GameObject("Panel", typeof(RectTransform));
         pg.transform.SetParent(cg.transform, false);
         RectTransform panel = (RectTransform)pg.transform;
+        panelRect = panel;                                                 // G8.1c: widened for three buttons
         panel.anchorMin = panel.anchorMax = new Vector2(1f, 0.64f); panel.pivot = new Vector2(1f, 0.5f);
         panel.anchoredPosition = new Vector2(-36f, 0f); panel.sizeDelta = new Vector2(640f, 196f);
         Image bg = pg.AddComponent<Image>();
@@ -400,6 +425,13 @@ public class LundunCctvClips : MonoBehaviour
         Content(footageRect, "FOOTAGE", Color.white, 28f);
         shareRect = PopButton(panel, "Share", () => { if (promptId != null) LundunShareCard.Share(promptId, shareRect); });
         shareLabel = ShareLabel(shareRect);
+        if (LundunClips.CanClip)                                           // G8.1c: SAVE CLIP (shown while CLIPS is buffering)
+        {
+            clipRect = PopButton(panel, "SaveClip", () => LundunClips.SaveNow(clipRect));
+            clipLabel = ShareLabel(clipRect);
+            clipLabel.text = "SAVE CLIP";
+            clipRect.gameObject.SetActive(false);
+        }
 
         prompt = cg;
         prompt.SetActive(false);
