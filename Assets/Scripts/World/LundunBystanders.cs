@@ -15,6 +15,12 @@ using UnityEngine.AI;
 ///                  away, about 15% film from a distance (nobody else nearby reacts differently from before)
 ///   at most 4 filming and 6 watching at once, from the existing people (no extra spawns); 20–30 s each, or until
 ///   James is 50 m away. A filmer films James (or the spot, if he's gone from it).
+/// G8.4a Pass 2: HAVE-A-GO. After a fight James started, a carjacking or a big crash he caused, now and then (about
+///   1 in 5) one of the town's pedestrians 6–25 m away who saw it squares up to him: fists only, the existing angry-
+///   driver fighter (20 s, gives up beyond 40 m or if he drives off fast). Up to 2 friends within 6 m may back them up
+///   (about half the time each, a moment later). Never if James has a gun out or has fired in the last 30 s, never
+///   during a story mission, at most one at a time, then 3 minutes before the next. Hitting them back is an ordinary
+///   assault (the existing crime rules).
 /// The police never hear about any of it (wanted levels unchanged). Each filmer is noted on the incident (G8.0) as
 /// "filmed" = how many people filmed it, attached when the record closes, for the feed (G8.4b) and wanted 2.0 (G8.5).
 public class LundunBystanders : MonoBehaviour
@@ -24,6 +30,13 @@ public class LundunBystanders : MonoBehaviour
     public const int MaxFilming = 4, MaxWatching = 6;
     public const float FightFilm = 0.35f, CrashWatch = 0.45f, CrashFilm = 0.30f, CarjackFilm = 0.35f, ShotFilm = 0.15f, Cowers = 0.25f;
     public const float CoverWithin = 6f, HearRun = 25f, HearFilm = 45f;
+    // G8.4a Pass 2: have-a-go
+    public const float HaveAGoChance = 0.2f, HaveAGoNearest = 6f, HaveAGoFarthest = 25f, HaveAGoCooldown = 180f, FriendsWithin = 6f, FriendChance = 0.5f, ShotQuiet = 30f;
+    public const int MaxFriends = 2;
+    private float nextHaveAGo = -1f, lastJamesShot = -99f;
+    private readonly List<LundunAngryDriver> heroes = new List<LundunAngryDriver>();
+    /// Someone (or their friends) is having a go right now.
+    public bool HavingAGo { get { heroes.RemoveAll(h => h == null); return heroes.Count > 0; } }
 
     public enum Kind { Fight, Crash, Carjack, Gunfire }
 
@@ -77,7 +90,7 @@ public class LundunBystanders : MonoBehaviour
 
     void OnCrash(CarController car, float impact, Vector3 at) { if (impact >= LundunIncidentLog.BigCrash) Queue(Kind.Crash, at, LundunIncidentKind.Crash); }
     void OnCarjack(CarController car) { if (car != null) Queue(Kind.Carjack, car.transform.position, LundunIncidentKind.Carjack); }
-    void OnGunshot(Vector3 at) { Queue(Kind.Gunfire, at, LundunIncidentKind.Street); }
+    void OnGunshot(Vector3 at) { lastJamesShot = Time.time; Queue(Kind.Gunfire, at, LundunIncidentKind.Street); }
 
     /// Handled a moment later (next frame or so), once G8.0 has opened its record for it. One of each kind every 2 s.
     void Queue(Kind k, Vector3 at, LundunIncidentKind record)
@@ -92,6 +105,8 @@ public class LundunBystanders : MonoBehaviour
         if (vehicles == null) vehicles = FindAnyObjectByType<VehicleSystem>();
         HasJames = vehicles != null && vehicles.PlayerTarget != null;
         if (HasJames) JamesAt = vehicles.PlayerTarget.position;
+        if (LundunMissions.Running && heroes.Count > 0)                         // G8.4a Pass 2: a mission starts: they calm down
+        { foreach (LundunAngryDriver h in heroes) if (h != null) Destroy(h); heroes.Clear(); }
         for (int i = queue.Count - 1; i >= 0; i--)
             if (Time.time >= queue[i].due) { Queued q = queue[i]; queue.RemoveAt(i); Happened(q.kind, q.at, q.record); }
     }
@@ -106,6 +121,7 @@ public class LundunBystanders : MonoBehaviour
         near.Clear();
         pop.CalmPedestrians(at, reach, near);
         Shuffle(near);
+        if (kind != Kind.Gunfire) TryHaveAGo(at, near);                    // G8.4a Pass 2: first, so the hero isn't a filmer
         foreach (NPCBrain b in near)
         {
             if (b == null || !b.Calm) continue;
@@ -123,6 +139,62 @@ public class LundunBystanders : MonoBehaviour
             b.Film(target, at, Random.Range(20f, 30f));
             if (b.Filming) { Filming++; Noted(b, record); }
         }
+    }
+
+    // ------------------------------------------------------------------ G8.4a Pass 2: have-a-go (fists only)
+    /// Why not, right now (null = allowed). For the test menu's log and the simulation.
+    public string HaveAGoBlocked()
+    {
+        if (LundunMissions.Running) return "a story mission is on";
+        if (HavingAGo) return "someone's already having a go";
+        if (Time.time < nextHaveAGo) return "cooling down (" + Mathf.CeilToInt(nextHaveAGo - Time.time) + " s)";
+        if (LundunWeaponRig.Instance != null && LundunWeaponRig.Instance.CurrentGun != null) return "James has a gun out";
+        if (Time.time - lastJamesShot < ShotQuiet) return "James fired in the last " + ShotQuiet + " s";
+        if (PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead) return "James is down";
+        return null;
+    }
+
+    void TryHaveAGo(Vector3 at, List<NPCBrain> candidates)
+    {
+        if (HaveAGoBlocked() != null || Random.value >= HaveAGoChance) return;
+        NPCBrain hero = null;
+        foreach (NPCBrain b in candidates)
+        {
+            if (b == null || !b.Calm) continue;
+            float d = Flat(b.transform.position, at);
+            if (d < HaveAGoNearest || d > HaveAGoFarthest || !Sees(b, at)) continue;
+            hero = b; break;
+        }
+        if (hero == null) return;
+        StartHaveAGo(hero, candidates);
+    }
+
+    void StartHaveAGo(NPCBrain hero, List<NPCBrain> candidates)
+    {
+        nextHaveAGo = Time.time + HaveAGoCooldown;
+        LundunAngryDriver a = hero.gameObject.AddComponent<LundunAngryDriver>();
+        a.Begin(false);                                                     // fists only, 20 s, gives up beyond 40 m
+        heroes.Add(a);
+        int friends = 0;
+        foreach (NPCBrain b in candidates)
+        {
+            if (friends >= MaxFriends) break;
+            if (b == null || b == hero || !b.Calm) continue;
+            if (Flat(b.transform.position, hero.transform.position) > FriendsWithin || Random.value >= FriendChance) continue;
+            friends++;
+            StartCoroutine(BackUp(b, a, Random.Range(0.6f, 1.4f)));
+        }
+        Debug.Log("[Bystanders] have-a-go" + (friends > 0 ? " with " + friends + (friends == 1 ? " friend" : " friends") : ""));
+    }
+
+    System.Collections.IEnumerator BackUp(NPCBrain b, LundunAngryDriver hero, float after)
+    {
+        yield return new WaitForSeconds(after);
+        if (hero == null || b == null || !b.Calm || !b.gameObject.activeInHierarchy || LundunMissions.Running) yield break;   // the hero's already given up: so do they
+        if (LundunWeaponRig.Instance != null && LundunWeaponRig.Instance.CurrentGun != null) yield break;   // he's drawn: they think better of it
+        LundunAngryDriver a = b.gameObject.AddComponent<LundunAngryDriver>();
+        a.Begin(false);
+        heroes.Add(a);
     }
 
     // ------------------------------------------------------------------ gunfire up close: cower or run (NPCBrain asks)
@@ -236,6 +308,16 @@ public class LundunBystanders : MonoBehaviour
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
     // testing: as if it happened where James is (no crime is reported, the police don't hear of it)
     [ContextMenu("Test: a fight here")] void TestFight() { lastEvent[(int)Kind.Fight] = -99f; if (HasJames) Queue(Kind.Fight, JamesAt, LundunIncidentKind.Street); }
+    [ContextMenu("Test: a have-a-go now (ignores the chance and the cooldown)")] void TestHaveAGo()
+    {
+        if (!HasJames || LundunPopulation.Instance == null) return;
+        nextHaveAGo = -1f;
+        string why = HaveAGoBlocked();
+        if (why != null) { Debug.Log("[Bystanders] no have-a-go: " + why); return; }
+        near.Clear(); LundunPopulation.Instance.CalmPedestrians(JamesAt, HaveAGoFarthest, near); Shuffle(near);
+        foreach (NPCBrain b in near) if (b != null && b.Calm && Flat(b.transform.position, JamesAt) >= HaveAGoNearest) { StartHaveAGo(b, near); return; }
+        Debug.Log("[Bystanders] no have-a-go: nobody 6–25 m away");
+    }
     [ContextMenu("Test: a big crash here")] void TestCrash() { lastEvent[(int)Kind.Crash] = -99f; if (HasJames) Queue(Kind.Crash, JamesAt, LundunIncidentKind.Crash); }
 #endif
 
