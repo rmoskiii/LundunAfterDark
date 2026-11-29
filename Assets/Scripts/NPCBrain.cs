@@ -1,11 +1,18 @@
 using UnityEngine;
 using UnityEngine.AI;
 
+/// G8.4a Pass 1: three reactions, started by LundunBystanders (only for the town's own pedestrians, never a mission's):
+///   Film     a phone comes out (LundunBystanderPose): they keep 7–28 m from the action, turn with it and point the
+///            phone at it; step back if it comes close, walk nearer if it gets far
+///   Watch    rubberneck: walk to a spot 6–9 m from a crash and stand watching it
+///   Cower    near gunfire: run to cover a few metres away, crouch with hands over the head, then run off
+/// Each ends after its time, when James is 50 m away, when they're hurt or hear a shot (they panic as before), or
+/// when they're switched off (put away by the town, or taken over by another system).
 [RequireComponent(typeof(NavMeshAgent))]
 [RequireComponent(typeof(Health))]
 public class NPCBrain : MonoBehaviour
 {
-    private enum State { Wander, Flee, Dead }
+    private enum State { Wander, Flee, Dead, Film, Watch, Cower }
 
     [Header("Wandering")]
     [SerializeField] private float walkSpeed = 1.5f;
@@ -55,6 +62,7 @@ public class NPCBrain : MonoBehaviour
     {
         health.Damaged -= OnDamaged;
         PlayerCombat.GunshotFired -= OnGunshot;
+        if (Reacting) EndReaction(false);                                   // G8.4a: put away or taken over mid-reaction
     }
 
     void Update()
@@ -62,7 +70,8 @@ public class NPCBrain : MonoBehaviour
         if (state == State.Dead) return;
 
         if (state == State.Wander) Wander();
-        else Flee();
+        else if (state == State.Flee) Flee();
+        else React();                                                        // G8.4a
 
         LundunAnim.Float(animator, "Speed", agent.velocity.magnitude, 0.1f);
     }
@@ -105,6 +114,7 @@ public class NPCBrain : MonoBehaviour
 
     void StartPanic(Vector3 from)
     {
+        if (Reacting) EndReaction(false);                                   // G8.4a: the phone goes away, they run
         if (waitingForMan) { waitingForMan = false; if (agent.isOnNavMesh) agent.isStopped = false; }    // L4: run, lights or not
         threatPosition = from;
         state = State.Flee;
@@ -182,9 +192,136 @@ public class NPCBrain : MonoBehaviour
 
         if (Vector3.Distance(shooterPosition, transform.position) <= hearingRange)
         {
+            // G8.4a: about 1 in 4 of the town's own pedestrians cower if there's cover close by; everyone else runs, as before
+            if (state != State.Cower && LundunBystanders.Instance != null && LundunBystanders.Instance.TryCower(this, shooterPosition)) return;
+            if (state == State.Cower) return;                                // already down behind something
             StartPanic(shooterPosition);
         }
     }
+
+    // ------------------------------------------------------------------ G8.4a: reactions
+    private Vector3 reactAt, reactThreat;
+    private Transform reactTarget;
+    private float reactUntil, nextReactPath;
+    private bool reactArrived;
+    private LundunBystanderPose pose;
+
+    /// Out walking, not reacting, fleeing, waiting to be told what to do by something else.
+    public bool Calm { get { return enabled && state == State.Wander; } }
+    public bool Reacting { get { return state == State.Film || state == State.Watch || state == State.Cower; } }
+    public bool Filming { get { return state == State.Film; } }
+    public bool Watching { get { return state == State.Watch; } }
+    public bool Cowering { get { return state == State.Cower; } }
+
+    /// Film 'target' (James, or where it happened) for 'seconds'.
+    public void Film(Transform target, Vector3 at, float seconds)
+    {
+        if (!Calm) return;
+        Begin(State.Film, at, seconds);
+        reactTarget = target;
+        Pose().Phone(true);
+    }
+
+    /// Walk to 'spot' and stand watching 'at' for 'seconds'.
+    public void Rubberneck(Vector3 spot, Vector3 at, float seconds)
+    {
+        if (!Calm) return;
+        Begin(State.Watch, at, seconds);
+        reactTarget = null;
+        if (agent.isOnNavMesh) { agent.speed = walkSpeed * 1.6f; agent.SetDestination(spot); }   // a brisk walk over
+    }
+
+    /// Run to 'spot' (behind cover from 'threat'), crouch there for 'seconds', then run off.
+    public void Cower(Vector3 spot, Vector3 threat, float seconds)
+    {
+        if (state == State.Dead || !enabled) return;
+        if (Reacting) EndReaction(false);
+        if (waitingForMan) { waitingForMan = false; if (agent.isOnNavMesh) agent.isStopped = false; }
+        Begin(State.Cower, threat, seconds);
+        reactThreat = threat;
+        agent.speed = runSpeed;
+        if (agent.isOnNavMesh) agent.SetDestination(spot);
+    }
+
+    void Begin(State s, Vector3 at, float seconds)
+    {
+        state = s; reactAt = at; reactUntil = Time.time + seconds; reactArrived = false; nextReactPath = 0f;
+        if (agent.isOnNavMesh) agent.isStopped = false;
+    }
+
+    LundunBystanderPose Pose()
+    {
+        if (pose == null) pose = GetComponent<LundunBystanderPose>();
+        if (pose == null) pose = gameObject.AddComponent<LundunBystanderPose>();
+        return pose;
+    }
+
+    void EndReaction(bool runOff)
+    {
+        State was = state;
+        state = State.Wander;
+        if (pose != null) { pose.Phone(false); pose.Crouch(false); }
+        reactTarget = null;
+        if (agent != null && agent.enabled) { agent.updateRotation = true; if (agent.isOnNavMesh) { agent.isStopped = false; agent.ResetPath(); } }
+        if (runOff && was == State.Cower && enabled) StartPanic(reactThreat);
+        if (LundunBystanders.Instance != null) LundunBystanders.Instance.Ended(this);
+    }
+
+    void React()
+    {
+        Vector3 james = LundunBystanders.JamesAt;
+        bool jamesFar = LundunBystanders.HasJames && Flat(james, transform.position) > 50f;
+        if (Time.time >= reactUntil || jamesFar) { EndReaction(true); return; }
+        if (!agent.isOnNavMesh) return;
+
+        if (state == State.Film)
+        {
+            Vector3 look = reactTarget != null ? reactTarget.position : reactAt;
+            float d = Flat(look, transform.position);
+            if (Time.time >= nextReactPath)
+            {
+                nextReactPath = Time.time + 0.8f;
+                if (d < 7f)                                                   // too close: step back
+                {
+                    Vector3 away = transform.position - look; away.y = 0f;
+                    if (away.sqrMagnitude < 0.01f) away = transform.forward;
+                    agent.isStopped = false; agent.speed = walkSpeed * 1.4f;
+                    agent.SetDestination(RandomPointNear(transform.position + away.normalized * 5f, 1.5f));
+                }
+                else if (d > 28f)                                             // getting away: follow it
+                {
+                    agent.isStopped = false; agent.speed = walkSpeed * 1.6f;
+                    agent.SetDestination(RandomPointNear(look + (transform.position - look).normalized * 18f, 2f));
+                }
+                else { agent.isStopped = true; }
+            }
+            bool still = agent.isStopped || agent.velocity.sqrMagnitude < 0.04f;
+            agent.updateRotation = !still;
+            if (still) Face(look);
+            Pose().Phone(true, look);
+        }
+        else if (state == State.Watch)
+        {
+            if (!reactArrived && !agent.pathPending && agent.remainingDistance <= agent.stoppingDistance + 0.4f) { reactArrived = true; agent.isStopped = true; }
+            agent.updateRotation = !reactArrived;
+            if (reactArrived) Face(reactAt);
+        }
+        else if (state == State.Cower)
+        {
+            if (!reactArrived && !agent.pathPending && agent.remainingDistance <= agent.stoppingDistance + 0.4f) { reactArrived = true; agent.isStopped = true; }
+            agent.updateRotation = !reactArrived;
+            if (reactArrived) { Face(transform.position + (transform.position - reactThreat)); Pose().Crouch(true); }   // back to the shots
+        }
+    }
+
+    void Face(Vector3 at)
+    {
+        Vector3 d = at - transform.position; d.y = 0f;
+        if (d.sqrMagnitude < 0.01f) return;
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(d), 240f * Time.deltaTime);
+    }
+
+    static float Flat(Vector3 a, Vector3 b) { a.y = 0f; b.y = 0f; return Vector3.Distance(a, b); }
 
     void OnDamaged(Vector3 hitPoint)
     {
@@ -197,6 +334,7 @@ public class NPCBrain : MonoBehaviour
     void OnDied()
     {
         if (state == State.Dead) return;
+        if (Reacting) EndReaction(false);                                   // G8.4a
         state = State.Dead;
 
         agent.isStopped = true;

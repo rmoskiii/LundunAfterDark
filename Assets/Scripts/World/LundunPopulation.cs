@@ -139,6 +139,7 @@ public class LundunPopulation : MonoBehaviour
         if (GetComponent<LundunHomeless>() == null) gameObject.AddComponent<LundunHomeless>();             // L6
         if (GetComponent<LundunCyclists>() == null) gameObject.AddComponent<LundunCyclists>();             // cyclists on hire bikes
         if (GetComponent<LundunNightGroups>() == null) gameObject.AddComponent<LundunNightGroups>();       // G8.4a Pass 0
+        if (GetComponent<LundunBystanders>() == null) gameObject.AddComponent<LundunBystanders>();         // G8.4a Pass 1
         if (showStats) MakeStats();
     }
 
@@ -558,6 +559,41 @@ public class LundunPopulation : MonoBehaviour
             if (d < bd) { bd = d; best = p.go; }
         }
         return best;
+    }
+
+    /// G8.4a Pass 1: the town's own pedestrians within 'within' of 'at' who are out walking and free to react (alive,
+    /// active, their brain on and calm, not stumbling or squaring up). Never anyone a mission or another system owns.
+    public void CalmPedestrians(Vector3 at, float within, List<NPCBrain> into)
+    {
+        foreach (Ped p in peds)
+        {
+            if (!p.active || p.go == null || (p.health != null && p.health.IsDead)) continue;
+            if (Flat(p.go.transform.position, at) > within) continue;
+            if (LundunStagger.Busy(p.go) || p.go.GetComponent<LundunAngryDriver>() != null) continue;
+            NPCBrain b = p.go.GetComponent<NPCBrain>();
+            if (b != null && b.Calm) into.Add(b);
+        }
+    }
+
+    /// G8.4a Pass 1: one of the town's own pedestrians (this pool), out and about, not fighting or stumbling.
+    public bool IsAmbient(GameObject g)
+    {
+        if (g == null || LundunStagger.Busy(g) || g.GetComponent<LundunAngryDriver>() != null) return false;
+        foreach (Ped p in peds) if (p.go == g) return p.active;
+        return false;
+    }
+
+    /// G8.4a Pass 1: how many of the town's pedestrians are filming and watching right now.
+    public void CountReacting(out int filming, out int watching)
+    {
+        filming = watching = 0;
+        foreach (Ped p in peds)
+        {
+            if (!p.active || p.go == null) continue;
+            NPCBrain b = p.go.GetComponent<NPCBrain>();
+            if (b == null) continue;
+            if (b.Filming) filming++; else if (b.Watching) watching++;
+        }
     }
 
     /// R4b: trouble at 'at' (a gang fight, gunfire that isn't James's): ordinary pedestrians within 'radius' run from it.
