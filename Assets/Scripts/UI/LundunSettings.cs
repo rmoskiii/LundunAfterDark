@@ -170,6 +170,7 @@ public partial class LundunSettings : MonoBehaviour
     private RectTransform shareButton;                                              // G8.1a: SHARE (card)
     private TextMeshProUGUI shareLabel;
     void SetPopUp(int i) { LundunCctvClips.PopUpOn = i == 0; RefreshButtons(); }    // G8.1a
+    void SetVoices(int i) { LundunBarks.Setting = (LundunBarks.Show)i; RefreshButtons(); }   // G8.2b
     void SetRadio(int i) { LundunRadio.Setting = (RadioSetting)i; RefreshButtons(); }  // G8.2a: ON / STREAMER-SAFE / OFF
 
     private RectTransform footageButton;                                            // G8.1b: LAST FOOTAGE
@@ -324,7 +325,7 @@ public partial class LundunSettings : MonoBehaviour
         Image dim = menu.AddComponent<Image>(); dim.color = new Color(0f, 0.01f, 0.03f, 0.72f);       // blocks touches to the game
 
         panel = Rect("Panel", mr);
-        panel.sizeDelta = new Vector2(1000f, 1216f + (LundunClips.CanClip ? 138f : 0f));   // v50: room for CAMERA and the guide; G8.1a: + INCIDENT POP-UP; G8.2a: + RADIO; G8.1c: + CLIPS and its note
+        panel.sizeDelta = new Vector2(1000f, 1216f + 88f + (LundunClips.CanClip ? 138f : 0f));   // G8.2b: + VOICES   // v50: room for CAMERA and the guide; G8.1a: + INCIDENT POP-UP; G8.2a: + RADIO; G8.1c: + CLIPS and its note
         Image pi = panel.gameObject.AddComponent<Image>();
         pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
 
@@ -393,6 +394,8 @@ public partial class LundunSettings : MonoBehaviour
         Row(dt, "INCIDENT POP-UP", "popup", new[] { "ON", "OFF" }, SetPopUp, ref y);                       // G8.1a: only the pop-up; the pause menu keeps FOOTAGE and SHARE
         Row(dt, "RADIO", "radio", new[] { "ON", "STREAMER-SAFE", "OFF" }, SetRadio, ref y);                 // G8.2a: STREAMER-SAFE plays only the approved list
         foreach (Image ri in groups["radio"]) { TextMeshProUGUI rt = ri.GetComponentInChildren<TextMeshProUGUI>(); if (rt != null) { rt.fontSize = 20f; rt.characterSpacing = 1f; } }
+        Row(dt, "VOICES", "voices", new[] { "VOICE + TEXT", "VOICE ONLY", "OFF" }, SetVoices, ref y);         // G8.2b: people's lines
+        foreach (Image vi in groups["voices"]) { TextMeshProUGUI vt = vi.GetComponentInChildren<TextMeshProUGUI>(); if (vt != null) { vt.fontSize = 20f; vt.characterSpacing = 1f; } }
         if (LundunClips.CanClip)                                                                             // G8.1c: iPhone (and the Editor, simulated)
         {
             Row(dt, "CLIPS", "clips", new[] { "ON", "OFF" }, SetClips, ref y);
@@ -596,6 +599,7 @@ public partial class LundunSettings : MonoBehaviour
         Mark("camera", CameraFollow.Mode);
         Mark("popup", LundunCctvClips.PopUpOn ? 0 : 1);                             // G8.1a
         Mark("radio", (int)LundunRadio.Setting);                                    // G8.2a
+        Mark("voices", (int)LundunBarks.Setting);                                   // G8.2b
         Mark("clips", LundunClips.ShownOn ? 0 : 1);                                  // G8.1c
         if (lookValue != null) lookValue.text = lookSpeed.ToString("0.0") + "×";
         if (aimValue != null) aimValue.text = Mathf.RoundToInt(aimSpeed * 100f) + "%";

@@ -216,6 +216,7 @@ public class WantedSystem : MonoBehaviour
         {
             r = new Report { witness = w, at = Time.time + Random.Range(reportDelay.x, reportDelay.y), worst = type };
             calls[w] = r;
+            LundunBarks.Say(w.gameObject, LundunBarks.WitnessMoment(type), LundunBarks.Where(position));   // G8.2b: on the phone
             if (calls.Count == 1 && Stars == 0) Toast("Someone's calling the police…");
         }
         r.heat += amount;

@@ -251,6 +251,7 @@ public class LundunBusPassengers : MonoBehaviour
             List<Person> line = new List<Person>(s.queue);
             Vector3 door = Door(bus, true);
             line.Sort((a, b) => Flat(a.go.transform.position, door).CompareTo(Flat(b.go.transform.position, door)));
+            if (line.Count > 0 && line[0].go != null && rng.NextDouble() < 0.5) LundunBarks.Say(line[0].go, LundunBarks.Moment.Bus);   // G8.2b
             foreach (Person p in line)
             {
                 if (p.go == null || !p.go.activeInHierarchy) continue;

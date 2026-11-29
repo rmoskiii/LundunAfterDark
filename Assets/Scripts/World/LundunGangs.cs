@@ -219,7 +219,7 @@ public class LundunGangs : MonoBehaviour
             bool stoppedCar = !onFoot && vs != null && vs.PlayerSpeed < 2f;
             if ((onFoot && d < 22f && CanSeeJames(at, me)) || (stoppedCar && d < 9f))
             {
-                Toast(Spotted[Random.Range(0, Spotted.Length)]);
+                Toast(LundunBarks.Gang(Speaker(g), LundunBarks.Moment.GangSpotted, Spotted[Random.Range(0, Spotted.Length)]));   // G8.2b
                 StartFight(g);
                 return;
             }
@@ -333,14 +333,14 @@ public class LundunGangs : MonoBehaviour
     {
         if (Time.time < g.nextTaunt) return;
         g.nextTaunt = Time.time + Random.Range(12f, 20f);
-        Toast(Lookers[Random.Range(0, Lookers.Length)]);
+        Toast(LundunBarks.Gang(Speaker(g), LundunBarks.Moment.GangLook, Lookers[Random.Range(0, Lookers.Length)]));     // G8.2b: voiced
     }
 
     public void Warn(Group g)
     {
         if (Time.time < g.nextTaunt - 8f) return;
         g.nextTaunt = Time.time + 10f;
-        Toast(Warnings[Random.Range(0, Warnings.Length)]);
+        Toast(LundunBarks.Gang(Speaker(g), LundunBarks.Moment.GangWarn, Warnings[Random.Range(0, Warnings.Length)]));   // G8.2b
     }
 
     /// It's kicked off (James hit one, stayed in their face, shot at them…): the whole group goes for him.
@@ -350,7 +350,7 @@ public class LundunGangs : MonoBehaviour
         if (g.fighting || g.scattering) return;
         if (g.raiding != null) g.raiding = null;            // James first
         g.fighting = true;
-        Toast(Attacks[Random.Range(0, Attacks.Length)]);
+        Toast(LundunBarks.Gang(Speaker(g), LundunBarks.Moment.GangAttack, Attacks[Random.Range(0, Attacks.Length)]));   // G8.2b
         LundunHaptics.Medium();
         foreach (LundunGangMember m in g.members) if (m != null && !m.IsDead) m.Fight();
     }
@@ -366,6 +366,22 @@ public class LundunGangs : MonoBehaviour
         if (g.scattering) return;
         g.scattering = true; g.fighting = false;
         foreach (LundunGangMember m in g.members) if (m != null && !m.IsDead) m.Scatter(from);
+    }
+
+    /// G8.2b: the member nearest James says it (null: nobody alive).
+    static GameObject Speaker(Group g)
+    {
+        if (g == null || g.members == null) return null;
+        VehicleSystem vs = FindAnyObjectByType<VehicleSystem>();
+        Vector3 j = vs != null && vs.PlayerTarget != null ? vs.PlayerTarget.position : Vector3.zero;
+        LundunGangMember best = null; float bd = float.MaxValue;
+        foreach (LundunGangMember m in g.members)
+        {
+            if (m == null || m.IsDead) continue;
+            float d = (m.transform.position - j).sqrMagnitude;
+            if (d < bd) { bd = d; best = m; }
+        }
+        return best != null ? best.gameObject : null;
     }
 
     static void Toast(string s) { if (LundunNavigation.Instance != null) LundunNavigation.Instance.ShowToast(s); }

@@ -114,6 +114,7 @@ public class NPCBrain : MonoBehaviour
 
     void StartPanic(Vector3 from)
     {
+        if (state != State.Flee && Random.value < 0.35f) LundunBarks.Say(gameObject, LundunBarks.Moment.Panic);   // G8.2b
         if (Reacting) EndReaction(false);                                   // G8.4a: the phone goes away, they run
         if (waitingForMan) { waitingForMan = false; if (agent.isOnNavMesh) agent.isStopped = false; }    // L4: run, lights or not
         threatPosition = from;
@@ -220,6 +221,7 @@ public class NPCBrain : MonoBehaviour
         Begin(State.Film, at, seconds);
         reactTarget = target;
         Pose().Phone(true);
+        if (Random.value < 0.5f) LundunBarks.Say(gameObject, LundunBarks.Moment.Film);                          // G8.2b
     }
 
     /// Walk to 'spot' and stand watching 'at' for 'seconds'.
@@ -228,7 +230,8 @@ public class NPCBrain : MonoBehaviour
         if (!Calm) return;
         Begin(State.Watch, at, seconds);
         reactTarget = null;
-        if (agent.isOnNavMesh) { agent.speed = walkSpeed * 1.6f; agent.SetDestination(spot); }   // a brisk walk over
+        if (agent.isOnNavMesh) { agent.speed = walkSpeed * 1.6f; agent.SetDestination(spot); }
+        if (Random.value < 0.5f) LundunBarks.Say(gameObject, LundunBarks.Moment.Watch);                         // G8.2b   // a brisk walk over
     }
 
     /// Run to 'spot' (behind cover from 'threat'), crouch there for 'seconds', then run off.
@@ -240,6 +243,7 @@ public class NPCBrain : MonoBehaviour
         Begin(State.Cower, threat, seconds);
         reactThreat = threat;
         agent.speed = runSpeed;
+        if (Random.value < 0.5f) LundunBarks.Say(gameObject, LundunBarks.Moment.Cower);                         // G8.2b
         if (agent.isOnNavMesh) agent.SetDestination(spot);
     }
 

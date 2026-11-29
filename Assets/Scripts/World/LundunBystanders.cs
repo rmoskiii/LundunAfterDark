@@ -172,6 +172,7 @@ public class LundunBystanders : MonoBehaviour
     void StartHaveAGo(NPCBrain hero, List<NPCBrain> candidates)
     {
         nextHaveAGo = Time.time + HaveAGoCooldown;
+        LundunBarks.Say(hero.gameObject, LundunBarks.Moment.HaveAGo);                                            // G8.2b
         LundunAngryDriver a = hero.gameObject.AddComponent<LundunAngryDriver>();
         a.Begin(false);                                                     // fists only, 20 s, gives up beyond 40 m
         heroes.Add(a);
@@ -192,6 +193,7 @@ public class LundunBystanders : MonoBehaviour
         yield return new WaitForSeconds(after);
         if (hero == null || b == null || !b.Calm || !b.gameObject.activeInHierarchy || LundunMissions.Running) yield break;   // the hero's already given up: so do they
         if (LundunWeaponRig.Instance != null && LundunWeaponRig.Instance.CurrentGun != null) yield break;   // he's drawn: they think better of it
+        LundunBarks.Say(b.gameObject, LundunBarks.Moment.BackUp);                                                // G8.2b
         LundunAngryDriver a = b.gameObject.AddComponent<LundunAngryDriver>();
         a.Begin(false);
         heroes.Add(a);

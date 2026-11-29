@@ -363,6 +363,7 @@ public class LundunPopulation : MonoBehaviour
 
     void Bump(GameObject who, Vector3 from, Vector3 dir, float speed)
     {
+        if (speed >= shoveSpeed || Random.value < 0.6f) LundunBarks.Say(who, speed >= shoveSpeed ? LundunBarks.Moment.Shoved : LundunBarks.Moment.Bumped);   // G8.2b
         bool fighting = who.GetComponent<LundunAngryDriver>() != null;
 
         // walking: brush past

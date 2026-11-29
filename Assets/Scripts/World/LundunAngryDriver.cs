@@ -44,6 +44,7 @@ public class LundunAngryDriver : MonoBehaviour
     /// S1: a mission's enemy: keeps at it for 'seconds', gives up only beyond 'range' metres, hits 'damage' × as hard.
     public void Begin(bool withGun, float seconds, float range, float damage)
     {
+        if (!LundunMissions.Running) LundunBarks.Say(gameObject, LundunBarks.Moment.Angry);                     // G8.2b (a have-a-go hero has already spoken)
         giveUpBeyond = range; damageScale = damage;
         armed = withGun;
         until = Time.time + seconds;
