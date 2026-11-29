@@ -131,6 +131,7 @@ public partial class LundunSettings : MonoBehaviour
         if (pauseButton.gameObject.activeSelf != show) pauseButton.gameObject.SetActive(show);
         if (IsOpen && fpsNote != null && Time.unscaledTime % 0.5f < Time.unscaledDeltaTime) fpsNote.text = FpsNoteText();
         if (IsOpen && shareLabel != null) shareLabel.text = LundunShareCard.Instance != null && LundunShareCard.Instance.Busy ? "PREPARING…" : "SHARE";   // G8.1a
+        if (IsOpen) FeedTabLabel();                                                                             // G8.4b: "FEED 3"
         if (IsOpen && clipButton != null)                                                                       // G8.1c
         {
             bool shown = LundunClips.PauseButtonShown;
@@ -160,6 +161,7 @@ public partial class LundunSettings : MonoBehaviour
         if (crewTab != null && crewTab.activeSelf) RefreshCrew();                    // S5
         if (missionsTab != null && missionsTab.activeSelf) RefreshMissions();        // S6
         if (dailyTab != null && dailyTab.activeSelf) RefreshDaily();                 // S8
+        if (feedTab != null && feedTab.activeSelf) RefreshFeed();                    // G8.4b
         if (footageButton != null) footageButton.gameObject.SetActive(LundunCctvClips.HasFootage);   // G8.1b
         if (shareButton != null) shareButton.gameObject.SetActive(LundunShareCard.CanShare && LundunShareCard.LatestId() != null);   // G8.1a
         RefreshButtons();
@@ -212,6 +214,7 @@ public partial class LundunSettings : MonoBehaviour
         if (crewTab != null) { crewTab.SetActive(i == 3); if (i == 3) RefreshCrew(); }      // S5
         if (missionsTab != null) { missionsTab.SetActive(i == 4); if (i == 4) RefreshMissions(); }     // S6
         if (dailyTab != null) { dailyTab.SetActive(i == 5); if (i == 5) RefreshDaily(); }              // S8
+        if (feedTab != null) { feedTab.SetActive(i == 6); if (i == 6) RefreshFeed(); }                 // G8.4b
         RefreshButtons();
     }
 
@@ -371,8 +374,9 @@ public partial class LundunSettings : MonoBehaviour
         }
 
         // A3: tabs, DISPLAY and CONTROLS; V3: CREDITS
-        if (LundunGame.IsStory) Tabs(panel, new[] { "DISPLAY", "CONTROLS", "CREW", "MISSIONS", "DAILY", "CREDITS" }, -104f, new[] { 0, 1, 3, 4, 5, 2 });   // S5: CREW, S6: MISSIONS, S8: DAILY
-        else Tabs(panel, new[] { "DISPLAY", "CONTROLS", "CREDITS" }, -104f);
+        // G8.4b: FEED in both modes (tab 6)
+        if (LundunGame.IsStory) Tabs(panel, new[] { "DISPLAY", "CONTROLS", "CREW", "MISSIONS", "DAILY", "FEED", "CREDITS" }, -104f, new[] { 0, 1, 3, 4, 5, 6, 2 });   // S5: CREW, S6: MISSIONS, S8: DAILY
+        else Tabs(panel, new[] { "DISPLAY", "CONTROLS", "FEED", "CREDITS" }, -104f, new[] { 0, 1, 6, 2 });
         displayTab = Rect("DisplayTab", panel).gameObject; Stretch((RectTransform)displayTab.transform);
         controlsTab = Rect("ControlsTab", panel).gameObject; Stretch((RectTransform)controlsTab.transform);
         RectTransform dt = (RectTransform)displayTab.transform, ct = (RectTransform)controlsTab.transform;
@@ -424,6 +428,7 @@ public partial class LundunSettings : MonoBehaviour
         crr.anchorMin = crr.anchorMax = new Vector2(0f, 1f); crr.pivot = new Vector2(0f, 1f);
         crr.anchoredPosition = new Vector2(56f, -196f); crr.sizeDelta = new Vector2(888f, 470f);
         creditsTab.SetActive(false);
+        BuildFeed(panel);                                                            // G8.4b: both modes
         if (LundunGame.IsStory) { BuildCrew(panel); BuildMissions(panel); BuildDaily(panel); }   // S5: the crew's trust; S6: missions, medals, replay; S8: daily challenges
 
         RectTransform resume = Rect("Resume", panel);
@@ -477,8 +482,10 @@ public partial class LundunSettings : MonoBehaviour
     void Tabs(RectTransform panel, string[] names, float y, int[] ids = null)
     {
         List<Image> list = new List<Image>();
-        float w = names.Length > 5 ? 150f : names.Length > 4 ? 176f : names.Length > 3 ? 214f : 260f, gap = 12f, x0 = -(names.Length * w + (names.Length - 1) * gap) * 0.5f;
-        Image[] byId = new Image[names.Length];
+        float w = names.Length > 6 ? 126f : names.Length > 5 ? 150f : names.Length > 4 ? 176f : names.Length > 3 ? 214f : 260f, gap = 12f, x0 = -(names.Length * w + (names.Length - 1) * gap) * 0.5f;   // G8.4b: 7 in Story
+        int slots = names.Length;                                                     // G8.4b: ids can skip (Free Roam's FEED is 6)
+        if (ids != null) foreach (int id in ids) slots = Mathf.Max(slots, id + 1);
+        Image[] byId = new Image[slots];
         for (int i = 0; i < names.Length; i++)
         {
             int idx = ids != null ? ids[i] : i;
@@ -490,10 +497,10 @@ public partial class LundunSettings : MonoBehaviour
             Button bt = o.gameObject.AddComponent<Button>(); bt.targetGraphic = img;
             bt.onClick.AddListener(() => { SetTab(idx); LundunHaptics.Light(); });
             o.gameObject.AddComponent<LundunPressFX>();
-            TextMeshProUGUI t = Text(o, names[i], names.Length > 5 ? 19 : names.Length > 4 ? 21 : 24, Color.white); Stretch(t.rectTransform); t.characterSpacing = names.Length > 5 ? 1f : names.Length > 4 ? 3f : 8f;
+            TextMeshProUGUI t = Text(o, names[i], names.Length > 6 ? 17 : names.Length > 5 ? 19 : names.Length > 4 ? 21 : 24, Color.white); Stretch(t.rectTransform); t.characterSpacing = names.Length > 6 ? 0.5f : names.Length > 5 ? 1f : names.Length > 4 ? 3f : 8f;
             if (idx >= 0 && idx < byId.Length) byId[idx] = img; else list.Add(img);
         }
-        foreach (Image im in byId) if (im != null) list.Add(im);             // marked by tab number (S5: CREW is 3)
+        foreach (Image im in byId) list.Add(im);                               // marked by tab number (S5: CREW is 3); G8.4b: gaps stay null
         groups["tab"] = list;
     }
 
@@ -599,6 +606,7 @@ public partial class LundunSettings : MonoBehaviour
         if (!groups.TryGetValue(key, out List<Image> list)) return;
         for (int i = 0; i < list.Count; i++)
         {
+            if (list[i] == null) continue;                                            // G8.4b: a tab number this mode doesn't have
             bool on = i == selected;
             list[i].color = on ? Accent : new Color(1f, 1f, 1f, 0.08f);
             TextMeshProUGUI t = list[i].GetComponentInChildren<TextMeshProUGUI>();
