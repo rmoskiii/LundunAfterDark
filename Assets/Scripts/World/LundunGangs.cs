@@ -9,7 +9,7 @@ using UnityEngine.AI;
 ///   Peckam                Rye Lane Riders     orange   22:00–04:00
 ///   Brixtun               Electric Youth      yellow   22:00–04:00
 /// Never in Knightsbury, Canary Quay or Kingsmere. At most two groups near James at once.
-/// Each group: a shared colour (a cap and a tint), one or two with a knife or a machete (drawn when it kicks off), and
+/// Each group: a shared colour (G8.4c: dark tracksuits, with one item each in it; see LundunStreetLook), one or two with a knife or a machete (drawn when it kicks off), and
 /// after midnight one group in four has someone with a gun. Their corners are worked out from the street layout (the
 /// junctions inside each area, the pavement on the corner), so no menu is needed. See LundunGangMember for how they act.
 /// Gang members come out of the same people budget as pedestrians (LundunPopulation), so the frame rate holds.
@@ -100,7 +100,6 @@ public class LundunGangs : MonoBehaviour
     private float nextTick;
     private Transform holder;
     private static Material bladeSteel, bladeHandle;
-    private readonly Dictionary<Gang, Material> capMats = new Dictionary<Gang, Material>();
 
     static readonly string[] Lookers = { "What you looking at?", "Oi! You lost?", "Wrong ends, bruv.", "Keep walking.", "You got a problem?" };
     static readonly string[] Warnings = { "Last chance. Move.", "You deaf? Go on!", "Don't make me ask again." };
@@ -406,7 +405,7 @@ public class LundunGangs : MonoBehaviour
         int blades = 1 + (rng.NextDouble() < 0.55 ? 1 : 0);                   // one or two with a blade
         for (int i = 0; i < n; i++)
         {
-            GameObject go = pop.NewPerson(holder, "Street");
+            GameObject go = LundunStreetLook.NewPerson(pop, holder, rng);     // G8.4c: the models the street look fits
             if (go == null) break;
             float a = i * Mathf.PI * 2f / n + (float)rng.NextDouble() * 0.4f;
             Vector3 p = g.spot + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * (1.4f + (float)rng.NextDouble() * 0.8f);
@@ -437,46 +436,36 @@ public class LundunGangs : MonoBehaviour
         return false;
     }
 
-    /// The gang's colour: a cap on the head and a light tint on their clothes.
+    /// G8.4c: the street look (LundunStreetLook): a dark tracksuit, a bag, the hood or a snood after dark, and one item
+    /// (a cap, the snood or the bag strap) in the gang's colour. (Was: a box cap and a tint of the colour all over.)
     void Dress(GameObject go, Gang gang)
     {
-        if (!capMats.TryGetValue(gang, out Material cap))
-        {
-            cap = NewMaterial(gang.colour);
-            capMats[gang] = cap;
-        }
-        foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
-        {
-            if (r is ParticleSystemRenderer || r is LineRenderer) continue;
-            foreach (Material m in r.materials)
-            {
-                Color c = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : m.color;
-                Color t = Color.Lerp(c, gang.colour, 0.28f); t.a = c.a;
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", t);
-                m.color = t;
-            }
-        }
-        Health h = go.GetComponent<Health>();
-        if (h != null) h.RefreshColour();
-        Animator anim = go.GetComponentInChildren<Animator>();
-        Transform head = anim != null && anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Head) : null;
-        if (head == null) return;
-        float s = go.transform.localScale.y; if (s < 0.0001f) s = 1f;
-        GameObject capGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        capGo.name = "GangCap";
-        Object.Destroy(capGo.GetComponent<Collider>());
-        capGo.transform.SetParent(head, false);
-        capGo.transform.localPosition = new Vector3(0f, 0.13f, 0.01f) / s;
-        capGo.transform.localScale = new Vector3(0.2f, 0.07f, 0.23f) / s;
-        capGo.GetComponent<Renderer>().sharedMaterial = cap;
-        GameObject peak = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        peak.name = "GangCapPeak";
-        Object.Destroy(peak.GetComponent<Collider>());
-        peak.transform.SetParent(capGo.transform, false);
-        peak.transform.localPosition = new Vector3(0f, -0.3f, 0.62f);
-        peak.transform.localScale = new Vector3(0.9f, 0.25f, 0.6f);
-        peak.GetComponent<Renderer>().sharedMaterial = cap;
+        LundunStreetLook.Apply(go, gang.colour, LundunClock.Instance != null ? LundunClock.Instance.Hour : 22f, rng);
     }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    [ContextMenu("Test: dress the nearest person in the street look")]
+    void TestStreetLook()
+    {
+        PlayerHealth ph = PlayerHealth.Instance;
+        if (ph == null || ph.Body == null) return;
+        Vector3 j = ph.Body.position;
+        GameObject best = null; float bd = 25f;
+        foreach (NPCBrain b in FindObjectsByType<NPCBrain>(FindObjectsSortMode.None))
+        {
+            if (!b.gameObject.activeInHierarchy) continue;
+            float d = Vector3.Distance(b.transform.position, j);
+            if (d < bd) { bd = d; best = b.gameObject; }
+        }
+        if (best == null) { Debug.Log("[StreetLook] nobody within 25 m"); return; }
+        bool again = false;
+        foreach (Transform t in best.GetComponentsInChildren<Transform>(true)) if (t.name.StartsWith(LundunStreetLook.Prefix)) { again = true; break; }
+        Gang g = gangs[rng.Next(gangs.Count)];
+        LundunStreetLook.Outfit o = LundunStreetLook.Apply(best, rng.NextDouble() < 0.75 ? g.colour : (Color?)null, LundunClock.Instance != null ? LundunClock.Instance.Hour : 22f, rng, !again);
+        Debug.Log("[StreetLook] " + best.name + ": " + (o.accent != LundunStreetLook.Accent.None ? g.name + " colour on the " + o.accent : "no colour (corner group)") +
+                  (o.hood ? ", hood up" : "") + (o.snood ? ", snood" : "") + (o.cap ? ", cap" : "") + (o.bag ? (o.bagOnHip ? ", bag on the hip" : ", bag on the chest") : ""));
+    }
+#endif
 
     /// A knife or machete (built here, no model needed), held in the right hand.
     public GameObject MakeBlade(Transform hand, bool machete, float personScale)

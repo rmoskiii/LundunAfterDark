@@ -12,6 +12,8 @@ using UnityEngine.AI;
 ///   reactions they stand still (no walking: cheap), but a gunshot within 35 m, or anyone in the group getting hurt,
 ///             and the whole group scatters: they become ordinary running pedestrians (NPCBrain.Panic) and are put
 ///             away later once far and unseen
+///   G8.4c     about one chicken-shop group in three is young men in the street look (LundunStreetLook: dark
+///             tracksuits, bags, hoods, snoods; no gang colour and no gang behaviour: they're just hanging about)
 /// Not during a story mission (mission scenes keep their own people).
 public class LundunNightGroups : MonoBehaviour
 {
@@ -21,6 +23,8 @@ public class LundunNightGroups : MonoBehaviour
 
     const int RoadArea = 1 << 3;                                           // the carriageway's NavMesh area (as NPCBrain)
     const float Nearest = 25f, Farthest = 70f, PutAwayBeyond = 95f, ScatterHear = 35f, Tick = 1f;
+    /// G8.4c: the share of chicken-shop groups that are a street-corner group.
+    public const float CornerShare = 1f / 3f;
 
     class Group
     {
@@ -146,6 +150,7 @@ public class LundunNightGroups : MonoBehaviour
         int size = Random.Range(2, peak ? 5 : 4);                             // 2–4 at the height of the evening, else 2–3
         bool late = Mathf.Repeat(hour, 24f) < 3f;
         Group g = new Group { venue = venue, centre = centre };
+        bool corner = venue is LundunChicken.Shop && Random.value < CornerShare;   // G8.4c
         float turn = Random.value * 360f;
         for (int k = 0; k < size; k++)
         {
@@ -154,11 +159,12 @@ public class LundunNightGroups : MonoBehaviour
             Vector3 at = centre + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
             if (!NavMesh.SamplePosition(at + Vector3.up, out hit, 1.5f, NavMesh.AllAreas)) continue;
             if ((hit.mask & RoadArea) != 0) continue;                         // never standing in the road
-            GameObject p = pop.NewPerson(null);
+            GameObject p = corner ? LundunStreetLook.NewPerson(pop, null, LundunStreetLook.Rng) : pop.NewPerson(null);
             if (p == null) break;
             Still(p);
             Vector3 face = centre - hit.position; face.y = 0f;
             p.transform.SetPositionAndRotation(hit.position, face.sqrMagnitude > 0.01f ? Quaternion.LookRotation(face) : Quaternion.identity);
+            if (corner) LundunStreetLook.Apply(p, null, hour, LundunStreetLook.Rng);
             p.SetActive(true);
             if (late && Random.value < 0.4f) p.AddComponent<LundunSway>().amount = Random.Range(0.4f, 0.8f);
             Health h = p.GetComponent<Health>();
