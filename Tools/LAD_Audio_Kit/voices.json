@@ -1,0 +1,22 @@
+{
+  "_read_me": "Paste each role's Voice ID from ElevenLabs (My Voices > the voice > ... > Copy voice ID). Never put your API key in this file.",
+  "say_as": {
+    "_note": "How a word should SOUND (only the audio changes; file names and subtitles stay as they are). Edit freely.",
+    "Brixtun": "Brixton",
+    "Peckam": "Peckham",
+    "Coldharbor": "Coldharbour"
+  },
+  "roles": {
+    "M1":       { "voice_id": "cqc7ENguUpmC9ulgFM4I", "model": "eleven_v4", "tags": true,  "stability": 0.35, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Young man, late teens to mid-20s, South London (MLE). Quick, expressive." },
+    "M2":       { "voice_id": "xjztmcCyxK3XR0TaGyl8", "model": "eleven_v4", "tags": true,  "stability": 0.4,  "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Man, 30s-40s, London. Firm, a bit dry." },
+    "M3":       { "voice_id": "UF0aYJ0FArIisiUxs1FR", "model": "eleven_v4", "tags": true,  "stability": 0.4,  "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Older man, 60s+, old-school London. Grumpy, warm underneath." },
+    "F1":       { "voice_id": "aKGPzpZvos8a0vhbutQH", "model": "eleven_v4", "tags": true,  "stability": 0.35, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Young woman, late teens to mid-20s, South London (MLE). Expressive." },
+    "F2":       { "voice_id": "2a5sRFuT3q46TNeTeRgw", "model": "eleven_v4", "tags": true,  "stability": 0.4,  "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Woman, 30s-40s, London. Sharp, sarcastic." },
+    "F3":       { "voice_id": "GRk0Qox2KtfJ6gAJ22uR", "model": "eleven_v4", "tags": true,  "stability": 0.4,  "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Older woman, 60s+, London auntie. Scolding, dramatic, funny." },
+    "NEWS":     { "voice_id": "GT8i3B8enFeGKQJaeZ75", "model": "eleven_multilingual_v2", "tags": false, "stability": 0.65, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Newsreader, clear British radio news voice." },
+    "HOST":     { "voice_id": "cFyCQCq9aDussAOon7us", "model": "eleven_v4", "tags": false, "stability": 0.45, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Late-night talk-radio host, London, warm, dry humour." },
+    "DJ_SOUTH": { "voice_id": "476PPBauGz4g84W8fnQc", "model": "eleven_v4", "tags": false, "stability": 0.35, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Upbeat UK garage DJ, London." },
+    "DJ_BLOCK": { "voice_id": "476PPBauGz4g84W8fnQc", "model": "eleven_v4", "tags": false, "stability": 0.5,  "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Low, serious London voice." },
+    "DISPATCH": { "voice_id": "eaSacCSs9fRdBD37FJ6Y", "model": "eleven_multilingual_v2", "tags": false, "stability": 0.7,  "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": true, "cast": "Police control-room dispatcher, calm, clipped, professional, British." }
+  }
+}
