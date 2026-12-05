@@ -587,6 +587,8 @@ public static class LundunGreyboxBuilder
         mesh.SetUVs(0, uv);
         mesh.SetTriangles(md.tri, 0);
         mesh.RecalculateNormals();
+        // G8.6a: the building kit's materials have a normal map, which needs tangents (U runs along each wall)
+        if (md.material != null && md.material.StartsWith("Bld_Kit")) mesh.RecalculateTangents();
         mesh.RecalculateBounds();
         return mesh;
     }

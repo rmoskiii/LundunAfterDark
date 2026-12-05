@@ -10,6 +10,8 @@
 // Everything is textured from the two KitArt atlases (Bld_Kit_A / Bld_Kit_B), one mesh per atlas per 200 m chunk,
 // so the whole city still costs about two draw calls per chunk.
 // Choices come from each plot's position (not the city's random sequence), so nothing else in the city shifts.
+// G8.6a (B2): a second random stream per plot (seeded from the same position, so the plot's existing choices don't
+// move) picks the building's shade and, window by window, which of the atlas's matching windows each one shows.
 using System;
 using System.Collections.Generic;
 
@@ -64,6 +66,11 @@ namespace LundunGreybox
         static readonly HashSet<string> KnightShopRoads = new HashSet<string> { "Brompton Road" };
 
         static int KitSeed(BuildingInfo b) { return (int)(KHash((int)Math.Round(b.c.x * 10), (int)Math.Round(b.c.z * 10)) & 0x7FFFFFFF); }
+        /// G8.6a: the variety stream's seed (same position, a different hash, so KitSeed's sequence is untouched).
+        static int VarietySeed(BuildingInfo b) { return (int)(KHash((int)Math.Round(b.c.x * 10) + 7919, (int)Math.Round(b.c.z * 10) - 104729) & 0x7FFFFFFF); }
+        /// G8.6a: how often the window run jumps to another matching window in the atlas, on top of the jumps that stop a
+        /// window repeating the one below it (0.18 keeps the triangle cost inside the approved +12–20%; a jump is one quad).
+        public const double WindowSwap = 0.18;
         static uint KHash(int x, int y) { uint h = (uint)(x * 374761393 + y * 668265263 + 977); h = (h ^ (h >> 13)) * 1274126177u; return h ^ (h >> 16); }
 
         static KitPlan PlanBuilding(BuildingInfo b, Random kr, ref int peckamPubs)
@@ -168,6 +175,7 @@ namespace LundunGreybox
                 string ck = "_" + (int)Math.Floor((b.c.x - ChunkOrigin) / ChunkSize) + "_" + (int)Math.Floor((b.c.z - ChunkOrigin) / ChunkSize);
                 if (b == lagosBld && LagosKit(chunks, ck, p, b)) { int lc; KitCounts.TryGetValue("Parade", out lc); KitCounts["Parade"] = lc + 1; continue; }   // S3
                 Kit k = new Kit { A = ChunkMesh(chunks, KitMatA + ck, KitMatA), B = ChunkMesh(chunks, KitMatB + ck, KitMatB), p = p, rnd = kr, h = b.h };
+                k.rv = new Random(VarietySeed(b)); k.shade = k.rv.Next(2);        // G8.6a
                 switch (p.type)
                 {
                     case KitType.Terrace: k.Terrace(); break;
@@ -210,6 +218,10 @@ namespace LundunGreybox
         partial class Kit
         {
             public MeshData A, B; public KitPlan p; public Random rnd; public double h;
+            public Random rv; public int shade;          // G8.6a: variety stream (null = no per-window variety) and the building's shade
+            readonly Dictionary<string, int> lastStart = new Dictionary<string, int>();   // G8.6a: the unit each wall's last storey started on
+            readonly Dictionary<string, int[]> lastCols = new Dictionary<string, int[]>(); // G8.6a: and the window (unit·cols + column) it showed at each column
+            readonly Dictionary<string, int[]> lastCols2 = new Dictionary<string, int[]>(); // …and the storey before that
             const double Tex = KitArt.RepeatM;
 
             double W { get { return p.W; } }
@@ -230,6 +242,27 @@ namespace LundunGreybox
             /// from uStart (texture metres) for uLen texture metres (negative = mirrored). V covers t0..t1 of the strip.
             void Face(int atlas, int row, V2 a, V2 b, V2 o, double y0, double y1, double uStart, double uLen, double t0 = 0, double t1 = 1)
             {
+                // G8.6a: a two-shade plain wall stays inside its shade's 16 m half, cut where it would run over
+                if (uLen > 0 && KitArt.PlainShade(atlas, row))
+                {
+                    if (V2.Dot(b - a, o.Left) < 0) { V2 t = a; a = b; b = t; }
+                    double half = KitArt.ShadeHalf, off = shade * half, done = 0;
+                    while (done < uLen - 1e-6)
+                    {
+                        double u = uStart + done, local = ((u % half) + half) % half;
+                        double seg = Math.Min(uLen - done, half - local);
+                        if (seg < 1e-6) { seg = Math.Min(uLen - done, half); local = 0; }
+                        V2 sa = a + (b - a) * (done / uLen), sb = a + (b - a) * ((done + seg) / uLen);
+                        FaceRaw(atlas, row, sa, sb, o, y0, y1, off + local, seg, t0, t1);
+                        done += seg;
+                    }
+                    return;
+                }
+                FaceRaw(atlas, row, a, b, o, y0, y1, uStart, uLen, t0, t1);
+            }
+
+            void FaceRaw(int atlas, int row, V2 a, V2 b, V2 o, double y0, double y1, double uStart, double uLen, double t0, double t1)
+            {
                 if (V2.Dot(b - a, o.Left) < 0) { V2 t = a; a = b; b = t; }
                 double u0 = uStart / Tex, u1 = (uStart + uLen) / Tex;
                 double v0 = KitArt.V(row, t0), v1 = KitArt.V(row, t1);
@@ -241,9 +274,114 @@ namespace LundunGreybox
             {
                 double L = V2.Dist(a, b), uw = KitArt.UnitW(atlas, row);
                 int n = Math.Max(1, (int)Math.Round(L / uw));
+                if (UnitRun(atlas, row, a, b, o, y0, y1, k, n, mirror)) return;      // G8.6a
                 double start = k * uw, len = n * uw;
                 if (mirror) { start += len; len = -len; }
                 Face(atlas, row, a, b, o, y0, y1, start, len);
+            }
+
+            /// G8.6a (B2): n units from unit k, window column by column. Every so often (WindowSwap) the run jumps to the
+            /// matching column of another unit of the same shade (same openings in the same places, so nothing breaks
+            /// across a cut) and carries on from there. Columns that follow on in the atlas stay one quad.
+            /// Returns false for rows that aren't split (the caller draws them as before).
+            bool UnitRun(int atlas, int row, V2 a, V2 b, V2 o, double y0, double y1, int k, int n, bool mirror)
+            {
+                KitArt.RowInfo ri = KitArt.Info(atlas, row);
+                if (ri == null || rv == null) return false;
+                if (V2.Dot(b - a, o.Left) < 0) { V2 t = a; a = b; b = t; }
+                double uw = ri.uw, total = n * uw;
+                // texture runs: [u0, u1) in strip metres, at [f0, f1) of the wall (texture order)
+                List<double[]> runs = new List<double[]>();
+                // a pointer into the atlas (unit, column) that walks along with the wall; a jump moves it.
+                // A storey never starts on the same unit as the storey under it on the same wall (so floors don't stack up),
+                // except on painted rows, where the unit is the house's colour and must stay the same all the way up.
+                int cu = ShadeUnit(ri, k), cc = 0;
+                string wk = atlas + "/" + row + "/" + Math.Round(a.x, 1) + "/" + Math.Round(a.z, 1) + "/" + Math.Round(b.x, 1) + "/" + Math.Round(b.z, 1);
+                int prev;
+                if (!ri.painted && lastStart.TryGetValue(wk, out prev) && prev == cu) cu = NextInShade(ri, cu);
+                lastStart[wk] = cu;
+                int[] below, below2; lastCols.TryGetValue(wk, out below); lastCols2.TryGetValue(wk, out below2);
+                int[] shown = new int[n * ri.cols];
+                for (int j = 0; j < n; j++)
+                {
+                    bool whole = ri.whole[cu] || ri.cols == 1;
+                    if (whole && cc != 0) { cu = NextInShade(ri, cu); cc = 0; whole = ri.whole[cu] || ri.cols == 1; }
+                    for (int c = 0; c < ri.cols; c++)
+                    {
+                        if (whole && c > 0) break;
+                        int under = below != null && j * ri.cols + c < below.Length ? below[j * ri.cols + c] : -1;
+                        int under2 = below2 != null && j * ri.cols + c < below2.Length ? below2[j * ri.cols + c] : -1;
+                        int du = cu, dc = cc;     // the column actually drawn
+                        if (!whole)
+                        {
+                            // jump to a matching column of another unit (or another column, if they're all alike) every so
+                            // often, and whenever this window would be the very one in the storey below
+                            int[] alt = ri.alt[cu * ri.cols + cc];
+                            int here = cu * ri.cols + cc;
+                            if (alt.Length > 1 && (rv.NextDouble() < WindowSwap || here == under))
+                            {
+                                // prefer a window that's in neither of the two storeys below; failing that, not the one just below
+                                int ok = 0; foreach (int t in alt) if (t != here && t != under && t != under2) ok++;
+                                bool strict = ok > 0;
+                                if (!strict) foreach (int t in alt) if (t != here && t != under) ok++;
+                                if (ok > 0)
+                                {
+                                    int pick = rv.Next(ok);
+                                    foreach (int t in alt) if (t != here && t != under && (!strict || t != under2) && pick-- == 0) { du = t / ri.cols; dc = t % ri.cols; break; }
+                                    // painted rows borrow the window only: the pointer stays on the house's own run of colours
+                                    if (!ri.painted) { cu = du; cc = dc; }
+                                }
+                            }
+                        }
+                        for (int q = whole ? 0 : c; q < (whole ? ri.cols : c + 1); q++) shown[j * ri.cols + q] = whole ? du * ri.cols : du * ri.cols + dc;
+                        // the texture column under the pointer: same width as wall column c (uniform rows) or the same column
+                        double t0 = whole ? 0 : ri.cuts[dc], t1 = whole ? uw : ri.cuts[dc + 1];
+                        double c0 = whole ? 0 : ri.cuts[c], c1 = whole ? uw : ri.cuts[c + 1];
+                        double u0 = du * uw + t0, u1 = du * uw + t1, f0 = j * uw + c0, f1 = j * uw + c1;
+                        // advance the pointer
+                        if (whole) { cu = NextInShade(ri, cu); cc = 0; }
+                        else if (++cc >= ri.cols) { cu = NextInShade(ri, cu); cc = 0; }
+                        double[] last = runs.Count > 0 ? runs[runs.Count - 1] : null;
+                        if (last != null && Math.Abs(last[1] - u0) < 1e-6) { last[1] = u1; last[3] = f1; }
+                        else runs.Add(new[] { u0, u1, f0, f1 });
+                    }
+                }
+                if (below != null) lastCols2[wk] = below;
+                lastCols[wk] = shown;
+                foreach (double[] r in runs)
+                {
+                    double f0 = r[2] / total, f1 = r[3] / total;
+                    if (!mirror)
+                        FaceRaw(atlas, row, a + (b - a) * f0, a + (b - a) * f1, o, y0, y1, r[0], r[1] - r[0], 0, 1);
+                    else
+                        FaceRaw(atlas, row, a + (b - a) * (1 - f1), a + (b - a) * (1 - f0), o, y0, y1, r[1], -(r[1] - r[0]), 0, 1);
+                }
+                return true;
+            }
+
+            /// G8.6a: the unit after u, staying inside the building's shade (wraps round to the shade's first unit).
+            int NextInShade(KitArt.RowInfo ri, int u)
+            {
+                int lo = ri.shadeFrom < 0 || shade == 0 ? 0 : ri.shadeFrom, hi = ri.shadeFrom < 0 || shade == 1 ? ri.units : ri.shadeFrom;
+                return u + 1 < hi ? u + 1 : lo;
+            }
+
+            /// G8.6a: unit index k (any integer) as a unit of this building's shade (rows without shades: k mod units).
+            int ShadeUnit(KitArt.RowInfo ri, int k)
+            {
+                int m = ((k % ri.units) + ri.units) % ri.units;
+                if (ri.shadeFrom < 0) return m;
+                int lo = shade == 0 ? 0 : ri.shadeFrom, cnt = shade == 0 ? ri.shadeFrom : ri.units - ri.shadeFrom;
+                return lo + m % cnt;
+            }
+
+            /// G8.6a: a U (strip metres) on a two-shade plain row, for walls drawn outside Face (gables, mansard ends):
+            /// moved into the building's half, squeezed slightly if the wall is wider than 16 m.
+            double PlainU(int atlas, int row, double m, double span)
+            {
+                if (!KitArt.PlainShade(atlas, row)) return m;
+                double half = KitArt.ShadeHalf, sc = span > half ? half / span : 1;
+                return shade * half + Math.Max(0, Math.Min(half, m * sc));
             }
 
             /// A plain wall: the strip repeated every storey so bricks keep their size; U in real metres.
@@ -263,8 +401,8 @@ namespace LundunGreybox
                 double fh = KitArt.FloorH(atlas, row);
                 if (V2.Dot(b - a, o.Left) < 0) { V2 t = a; a = b; b = t; }
                 double L = V2.Dist(a, b), ua = V2.Dot(apex - a, (b - a).Norm);
-                M(atlas).Tri(new P3(a, yBase, 0, KitArt.V(row, 0)), new P3(b, yBase, L / Tex, KitArt.V(row, 0)),
-                    new P3(apex, yApex, ua / Tex, KitArt.V(row, Math.Min(1, (yApex - yBase) / fh))), o.x, 0, o.z);
+                M(atlas).Tri(new P3(a, yBase, PlainU(atlas, row, 0, L) / Tex, KitArt.V(row, 0)), new P3(b, yBase, PlainU(atlas, row, L, L) / Tex, KitArt.V(row, 0)),
+                    new P3(apex, yApex, PlainU(atlas, row, ua, L) / Tex, KitArt.V(row, Math.Min(1, (yApex - yBase) / fh))), o.x, 0, o.z);
             }
 
             void Swatch(int atlas, int sw, V2 a, V2 b, V2 c, V2 d, double ya, double yb, double yc, double yd, double nx, double ny, double nz)
@@ -392,7 +530,8 @@ namespace LundunGreybox
                     for (int f = 0; f < floors; f++)
                     {
                         double y0 = f == 0 ? 0 : gf + up * (f - 1), y1 = f == 0 ? gf : gf + up * f;
-                        Face(0, upRow, P(s1, D), P(s0, D), Back, y0, y1, (hp == 2 ? colour : Pick(6)) * uw, uw);
+                        int rk = hp == 2 ? colour : Pick(6);
+                        if (!UnitRun(0, upRow, P(s1, D), P(s0, D), Back, y0, y1, rk, 1, false)) Face(0, upRow, P(s1, D), P(s0, D), Back, y0, y1, rk * uw, uw);
                     }
                     // the bay and the front step (positions follow the texture: door at 0.45–1.4, bay window at 2.3–4.8 of 5.33)
                     double k = hw / uw;
@@ -414,6 +553,7 @@ namespace LundunGreybox
 
             void FaceUnit(int atlas, int row, double s0, double s1, double d, double y0, double y1, int k, bool mirror)
             {
+                if (UnitRun(atlas, row, P(s0, d), P(s1, d), Front, y0, y1, k, 1, mirror)) return;     // G8.6a
                 double uw = KitArt.UnitW(atlas, row);
                 double start = k * uw, len = uw;
                 if (mirror) { start += uw; len = -uw; }
@@ -566,7 +706,11 @@ namespace LundunGreybox
                         FaceUnit(0, KitArt.A_StuccoUp, s0, s1, 0, y0, y0 + up, Pick(5), mirror);
                     }
                     for (int f = 0; f <= ups; f++)
-                        Face(0, KitArt.A_GeorgUp, P(s1, D), P(s0, D), Back, f == 0 ? 0 : gf + up * (f - 1), gf + up * f, Pick(6) * KitArt.UnitW(0, KitArt.A_GeorgUp), KitArt.UnitW(0, KitArt.A_GeorgUp));
+                    {
+                        int rk = Pick(6);
+                        if (!UnitRun(0, KitArt.A_GeorgUp, P(s1, D), P(s0, D), Back, f == 0 ? 0 : gf + up * (f - 1), gf + up * f, rk, 1, false))
+                            Face(0, KitArt.A_GeorgUp, P(s1, D), P(s0, D), Back, f == 0 ? 0 : gf + up * (f - 1), gf + up * f, rk * KitArt.UnitW(0, KitArt.A_GeorgUp), KitArt.UnitW(0, KitArt.A_GeorgUp));
+                    }
                     // portico: two columns, an entablature, steps
                     double k = hw / uw;
                     double doorC = mirror ? s1 - 1.16 * k : s0 + 1.16 * k;
@@ -612,6 +756,10 @@ namespace LundunGreybox
                     double fh = KitArt.FloorH(0, endRow), tt = Math.Min(1, hgt / fh);
                     V2 a = P(s, 0), b = P(s, D), c = P(s, D - inset), d = P(s, inset);
                     double L = D / Tex;
+                    if (KitArt.PlainShade(0, endRow))      // G8.6a: in the building's shade
+                        A.Quad(new P3(a, eave, PlainU(0, endRow, 0, D) / Tex, KitArt.V(endRow, 0)), new P3(b, eave, PlainU(0, endRow, D, D) / Tex, KitArt.V(endRow, 0)),
+                               new P3(c, top, PlainU(0, endRow, D - inset, D) / Tex, KitArt.V(endRow, tt)), new P3(d, top, PlainU(0, endRow, inset, D) / Tex, KitArt.V(endRow, tt)), o.x, 0, o.z);
+                    else
                     A.Quad(new P3(a, eave, 0, KitArt.V(endRow, 0)), new P3(b, eave, L, KitArt.V(endRow, 0)), new P3(c, top, L - inset / Tex, KitArt.V(endRow, tt)), new P3(d, top, inset / Tex, KitArt.V(endRow, tt)), o.x, 0, o.z);
                 }
                 FlatRoof(0, -W / 2, W / 2, inset, D - inset, top);
@@ -687,7 +835,11 @@ namespace LundunGreybox
                     FaceUnit(0, KitArt.A_GeorgGf, s0, s1, 0, 0, gf, Pick(6), mirror);
                     for (int f = 0; f < ups; f++) FaceUnit(0, KitArt.A_GeorgUp, s0, s1, 0, gf + up * f, gf + up * (f + 1), Pick(6), mirror);
                     for (int f = 0; f <= ups; f++)
-                        Face(0, KitArt.A_GeorgUp, P(s1, D), P(s0, D), Back, f == 0 ? 0 : gf + up * (f - 1), f == 0 ? gf : gf + up * f, Pick(6) * 5.333, 5.333);
+                    {
+                        int rk = Pick(6);
+                        if (!UnitRun(0, KitArt.A_GeorgUp, P(s1, D), P(s0, D), Back, f == 0 ? 0 : gf + up * (f - 1), f == 0 ? gf : gf + up * f, rk, 1, false))
+                            Face(0, KitArt.A_GeorgUp, P(s1, D), P(s0, D), Back, f == 0 ? 0 : gf + up * (f - 1), f == 0 ? gf : gf + up * f, rk * 5.333, 5.333);
+                    }
                     double k = hw / 5.333, doorC = mirror ? s1 - 0.9 * k : s0 + 0.9 * k;
                     if (Room > 0.5) LBox(0, doorC - 0.7, doorC + 0.7, -Math.Min(0.9, Room - 0.1), 0, 0, 0.3, -1, KitArt.S_Portland, KitArt.S_Portland);
                     if (i % 2 == 0) Chimney(0, KitArt.A_GeorgPlain, s0 + (i == 0 ? 0.6 : 0), D * 0.5, eave + 1.0, 1.7, 1.1, 0.8);

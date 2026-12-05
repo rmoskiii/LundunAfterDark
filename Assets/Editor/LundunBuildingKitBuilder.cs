@@ -3,6 +3,8 @@
 // Lundun → 13 so the city's buildings are rebuilt with the kit and the shop fronts follow the new building types.
 // Every plot stays exactly where it was. Afterwards: Lundun → 3 Bake Navigation, then Cmd+S.
 // Lundun → 21b puts the old plain boxes back (and remembers that until you run 21 again).
+// G8.6a: also paints the normal maps (Kit_A_Normal / Kit_B_Normal) and puts them on the kit materials; the meshes
+// that use the kit get tangents (LundunGreyboxBuilder), which normal maps need.
 using System.IO;
 using LundunGreybox;
 using UnityEditor;
@@ -15,7 +17,7 @@ public static class LundunBuildingKitBuilder
     const string Dir = "Assets/World/Generated/BuildingKit";
     const string MatDir = "Assets/World/Materials";
     const string PrefKey = "Lundun.BuildingKit";
-    const int ArtVersion = 6;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board. Bump when the painting code changes, so the atlases are redrawn
+    const int ArtVersion = 7;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board, 7 = G8.6a depth, normal maps, window columns, two shades. Bump when the painting code changes, so the atlases are redrawn
 
     static LundunBuildingKitBuilder() { Generator.UseBuildingKit = EditorPrefs.GetBool(PrefKey, true); }
 
@@ -46,7 +48,8 @@ public static class LundunBuildingKitBuilder
         Ensure("Assets", "World"); Ensure("Assets/World", "Generated"); Ensure("Assets/World/Generated", "BuildingKit"); Ensure("Assets/World", "Materials");
         string vfile = Dir + "/version.txt";
         bool redraw = force || !File.Exists(vfile) || File.ReadAllText(vfile).Trim() != ArtVersion.ToString()
-                      || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B.png") == null;
+                      || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B.png") == null
+                      || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A_Normal.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B_Normal.png") == null;
         try
         {
             for (int a = 0; a < 2; a++)
@@ -58,6 +61,7 @@ public static class LundunBuildingKitBuilder
                     KitArt.Atlas at = KitArt.Paint(a);
                     SaveTexture(Dir + "/Kit_" + n + ".png", at.rgba, KitArt.W, KitArt.H, true);
                     SaveTexture(Dir + "/Kit_" + n + "_Glow.png", at.glow, KitArt.GlowW, KitArt.GlowH, false);
+                    SaveNormalMap(Dir + "/Kit_" + n + "_Normal.png", at.normal, KitArt.W, KitArt.H);      // G8.6a
                 }
                 MakeMaterial(a);
             }
@@ -109,6 +113,15 @@ public static class LundunBuildingKitBuilder
         m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
         m.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_" + n + "_Glow.png"));
         if (!m.HasProperty("_EmissionColor") || m.GetColor("_EmissionColor").maxColorComponent < 0.01f) m.SetColor("_EmissionColor", Color.white * 1.3f);
+        // G8.6a: the relief (URP Lit's own normal map slot; the meshes carry tangents)
+        Texture2D nm = AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_" + n + "_Normal.png");
+        if (nm != null)
+        {
+            m.SetTexture("_BumpMap", nm);
+            m.SetTextureScale("_BumpMap", Vector2.one); m.SetTextureOffset("_BumpMap", Vector2.zero);
+            m.SetFloat("_BumpScale", 1f);
+            m.EnableKeyword("_NORMALMAP");
+        }
         m.enableInstancing = true;
         EditorUtility.SetDirty(m);
         return m;
@@ -132,6 +145,29 @@ public static class LundunBuildingKitBuilder
         TextureImporterPlatformSettings ps = ti.GetPlatformTextureSettings("iPhone");
         ps.overridden = true; ps.maxTextureSize = 4096;
         ps.format = albedo ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
+        ps.textureCompression = TextureImporterCompression.CompressedHQ;
+        ti.SetPlatformTextureSettings(ps);
+        ti.SaveAndReimport();
+    }
+
+    /// G8.6a: the normal map: imported as a normal map (linear), repeating along the walls, ASTC 6×6 on iPhone.
+    static void SaveNormalMap(string path, byte[] rgba, int w, int h)
+    {
+        Texture2D t = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+        t.LoadRawTextureData(rgba); t.Apply();
+        File.WriteAllBytes(path, t.EncodeToPNG());
+        Object.DestroyImmediate(t);
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+        TextureImporter ti = (TextureImporter)AssetImporter.GetAtPath(path);
+        ti.textureType = TextureImporterType.NormalMap;
+        ti.convertToNormalmap = false;
+        ti.sRGBTexture = false; ti.mipmapEnabled = true;
+        ti.wrapModeU = TextureWrapMode.Repeat; ti.wrapModeV = TextureWrapMode.Clamp;
+        ti.filterMode = FilterMode.Trilinear; ti.anisoLevel = 4;
+        ti.maxTextureSize = 4096; ti.textureCompression = TextureImporterCompression.CompressedHQ;
+        TextureImporterPlatformSettings ps = ti.GetPlatformTextureSettings("iPhone");
+        ps.overridden = true; ps.maxTextureSize = 4096;
+        ps.format = TextureImporterFormat.ASTC_6x6;
         ps.textureCompression = TextureImporterCompression.CompressedHQ;
         ti.SetPlatformTextureSettings(ps);
         ti.SaveAndReimport();

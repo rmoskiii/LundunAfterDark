@@ -7,6 +7,10 @@
 // storey of one facade type and repeats every 32 m along a wall (32 px per metre), so walls of any length tile cleanly.
 // A strip is divided into "units" (a house, a shop, a bay) that the geometry lines up with.
 // RGB = colour, A = smoothness (glass shiny, brick matte). A second, half-size map holds the night-time window glow.
+// G8.6a (B1 + B2): a third map, the same size as the colour, is a normal map drawn from the same layouts (window
+// reveals, frames and glass set back, sills, lintels and bands standing out, brick joints, arches, the cornice), so
+// light catches the facades. Walls that are split per window (RowInfo) are painted in each unit's own coordinates, so
+// any window column can sit next to any other without a seam; four families come in two shades inside their own rows.
 using System;
 using System.Collections.Generic;
 
@@ -60,9 +64,9 @@ namespace LundunGreybox
             "b4b0a8", "8c867c", "b6b8b8", "818385", "4a4c4f", "5c2224", "2f6d6d", "e2d8c0" };
 
         // ------------------------------------------------------------------ output
-        public class Atlas { public byte[] rgba; public byte[] glow; }       // rgba W×H, glow GlowW×GlowH (both row 0 = bottom)
+        public class Atlas { public byte[] rgba; public byte[] glow; public byte[] normal; }   // rgba and normal W×H, glow GlowW×GlowH (all row 0 = bottom)
 
-        struct Tx { public double r, g, b, s, er, eg, eb; }
+        struct Tx { public double r, g, b, s, er, eg, eb, h; }              // h: G8.6a relief height in cm (0 = the wall's face)
 
         class Op
         {
@@ -87,6 +91,12 @@ namespace LundunGreybox
             public bool dirt, soot = true;
             public double yOff;                       // railway arches: this strip starts yOff metres up the wall
             public List<Op>[] cache;
+            // G8.6a
+            public bool split;                        // painted in unit coordinates so window columns can be swapped (RowInfo)
+            public bool plainShade;                   // a plain wall in two shades: x < 16 m shade 0, x ≥ 16 m shade 1
+            public int shadeFrom = -1;                // a unit wall in two shades: units ≥ shadeFrom are shade 1
+            public int brick2 = -1;                   // shade 1 brick palette
+            public double[] tint2;                    // shade 1 colour multiplier for painted / stucco walls
         }
 
         // ------------------------------------------------------------------ noise
@@ -107,16 +117,231 @@ namespace LundunGreybox
             return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
         }
         /// Noise that wraps horizontally every 1024 px (so the strips tile along walls).
+        /// G8.6a: in a unit-coordinate strip it wraps exactly every unit (wrapPx), so units join without a seam.
         static double Fbm(double px, double py, double cellPx, int seed)
         {
             double s = 0, amp = 0.5, tot = 0; double cell = cellPx;
             for (int o = 0; o < 3; o++)
             {
-                int period = Math.Max(1, (int)Math.Round(W / cell));
-                s += amp * Value(px / cell, py / cell, period, seed + o * 31);
+                int period = Math.Max(1, (int)Math.Round((localCoords ? wrapPx : W) / cell));
+                double c = localCoords ? wrapPx / period : cell;
+                s += amp * Value(px / c, py / c, period, seed + o * 31);
                 tot += amp; amp *= 0.5; cell *= 0.5;
             }
             return s / tot;
+        }
+
+        // ------------------------------------------------------------------ G8.6a: painting state for the strip being drawn
+        static bool localCoords;            // the strip is painted in unit (or 16 m half) coordinates
+        static double wrapPx = W;           // …which repeat every wrapPx pixels
+        static double periodM = RepeatM;    // …= this many metres
+        static int curShade;                // 0 or 1
+        static bool relief;                 // this strip gets the painted depth and the normal map (not roofs, shops, signs, glass)
+        /// A repeat length adjusted so a whole number fit in the period (bricks, blocks, panels line up across a seam).
+        static double Per(double len) { return localCoords ? periodM / Math.Max(1, Math.Round(periodM / len)) : len; }
+
+        // rows that are split per window (B2) and rows that stay flat in the normal map (roofs, shops, signs, glass, railway)
+        static readonly int[] SplitA = { A_TUpRed, A_TUpYel, A_TUpPaint, A_TGfRed, A_TGfYel, A_TGfPaint, A_PUpYel, A_PUpRed, A_PUpPaint,
+            A_StuccoUp, A_StuccoGf, A_MansionUp, A_MansionGf, A_GeorgUp, A_GeorgGf };
+        static readonly int[] SplitB = { B_EstDeck, B_EstBack, B_EstBrickUp, B_EstGf, B_Garages, B_TowerUp, B_TowerUpB, B_StairCore, B_WhUpYel, B_WhUpRed, B_WhGf };
+        static readonly int[] FlatA = { Swatch, A_Slate, A_RoofFlat, A_ShopGf, A_PubGf, A_WheelSigns, A_BrixtunSigns, A_BrixGirder };
+        static readonly int[] FlatB = { Swatch, B_GlassBlue, B_GlassGreen, B_OfficeStone, B_OfficeDark, B_Lobby, B_RoofFlat, B_Plant, B_GlassSilver, B_EstShop,
+            B_RailArchLo, B_RailArchHi, B_Girder, B_Train, B_Station };
+        public static bool IsFlat(int atlas, int row) { return Array.IndexOf(atlas == 0 ? FlatA : FlatB, row) >= 0; }
+
+        /// The two shades (B2): mansion, Georgian and stucco rows in atlas A, the estate's brick rows in atlas B.
+        static void ApplyShades(List<Facade> L, int atlas)
+        {
+            int[] split = atlas == 0 ? SplitA : SplitB;
+            double[] cream = { 1.0, 0.965, 0.885 };
+            foreach (Facade f in L)
+            {
+                if (Array.IndexOf(split, f.row) >= 0) f.split = true;
+                int units = Units(atlas, f.row);
+                if (atlas == 0)
+                {
+                    if (f.row == A_MansionUp) { f.brick2 = 5; f.shadeFrom = (units + 1) / 2; }
+                    if (f.row == A_MansionPlain) { f.brick2 = 5; f.plainShade = true; }
+                    if (f.row == A_GeorgUp) { f.brick2 = 6; f.shadeFrom = (units + 1) / 2; }
+                    if (f.row == A_GeorgPlain) { f.brick2 = 6; f.plainShade = true; }
+                    if (f.row == A_StuccoUp || f.row == A_StuccoGf) { f.tint2 = cream; f.shadeFrom = (units + 1) / 2; }
+                    if (f.row == A_Stucco) { f.tint2 = cream; f.plainShade = true; }
+                }
+                else
+                {
+                    if (f.row == B_EstDeck || f.row == B_EstBack || f.row == B_EstBrickUp || f.row == B_EstGf || f.row == B_Garages) { f.brick2 = 7; f.shadeFrom = (units + 1) / 2; }
+                    if (f.row == B_EstBrick) { f.brick2 = 7; f.plainShade = true; }
+                }
+            }
+        }
+        static List<Facade> Defs(int atlas) { List<Facade> L = atlas == 0 ? DefsA() : DefsB(); ApplyShades(L, atlas); return L; }
+
+        /// Is this a plain wall row that comes in two 16 m halves (shade 0 left, shade 1 right)?
+        public static bool PlainShade(int atlas, int row)
+        {
+            return atlas == 0 ? row == A_MansionPlain || row == A_GeorgPlain || row == A_Stucco : row == B_EstBrick;
+        }
+        public const double ShadeHalf = 16.0;
+
+        // ------------------------------------------------------------------ G8.6a: window columns (B2)
+        /// How a unit strip can be cut into window columns. cuts: 0 … uw in metres; alt[u * cols + c]: the columns
+        /// (v * cols + c') that can stand in for unit u's column c (same openings in the same places, same shade, same
+        /// paint colour), u's own first. When the columns are all the same width (uniform) a window can come from any
+        /// column of a matching unit; otherwise only from the same column. whole[u]: this unit has something across a cut
+        /// (a board, a wide bin store), so it is only ever used whole.
+        public class RowInfo
+        {
+            public int atlas, row, units, cols, shadeFrom = -1; public double uw, colM; public bool uniform;
+            public bool painted;      // each unit is a house painted its own colour: a storey keeps its house's unit
+            public double[] cuts; public int[][] alt; public bool[] whole;
+        }
+        static readonly Dictionary<int, RowInfo> rowInfo = new Dictionary<int, RowInfo>();
+        static readonly object infoLock = new object();
+
+        /// null for rows that aren't split per window.
+        public static RowInfo Info(int atlas, int row)
+        {
+            lock (infoLock)
+            {
+                if (rowInfo.Count == 0) { BuildInfo(0); BuildInfo(1); }
+                RowInfo ri; return rowInfo.TryGetValue(atlas * 100 + row, out ri) ? ri : null;
+            }
+        }
+
+        static double Margin(Op o)
+        {
+            double m = 0.02;
+            if (o.k == 'W' || o.k == 'A')
+            {
+                if (o.sill) m = Math.Max(m, 0.07);
+                if (o.lintel == 1 || o.lintel == 5) m = Math.Max(m, 0.1);
+                if (o.lintel == 2 || o.lintel == 4) m = Math.Max(m, 0.05);
+                if (o.lintel == 3) m = Math.Max(m, 0.16);
+                m += 0.03;
+            }
+            return m;
+        }
+
+        static void BuildInfo(int atlas)
+        {
+            foreach (Facade f in Defs(atlas))
+            {
+                if (!f.split || f.layout == null) continue;
+                double uw = UnitW(atlas, f.row);
+                int units = Units(atlas, f.row);
+                List<Op>[] lay = new List<Op>[units];
+                for (int u = 0; u < units; u++) lay[u] = f.layout(u);
+                // background: full-width ops (bands, plinths) – the same on every unit, or the row is never cut
+                Func<Op, bool> bg = o => o.x1 - o.x0 >= 0.9 * uw;
+                string bg0 = null; bool bgSame = true;
+                for (int u = 0; u < units; u++)
+                {
+                    List<string> b = new List<string>();
+                    foreach (Op o in lay[u]) if (bg(o)) b.Add(Key(o, 0) + "|" + o.r.ToString("F3") + o.g.ToString("F3") + o.b.ToString("F3"));
+                    string k = string.Join(";", b.ToArray());
+                    if (bg0 == null) bg0 = k; else if (k != bg0) bgSame = false;
+                }
+                // free x (wall in a unit): count how many units are free at each 1 cm step
+                int steps = (int)Math.Round(uw * 100);
+                int[] free = new int[steps + 1];
+                for (int i = 0; i <= steps; i++)
+                {
+                    double x = i / 100.0;
+                    for (int u = 0; u < units; u++)
+                    {
+                        bool occ = false;
+                        foreach (Op o in lay[u]) if (!bg(o)) { double m = Margin(o); if (x > o.x0 - m && x < o.x1 + m) { occ = true; break; } }
+                        if (!occ) free[i]++;
+                    }
+                }
+                List<double> cuts = new List<double> { 0 };
+                if (bgSame)
+                {
+                    int need = Math.Max(1, (units + 1) / 2);
+                    int i = 5;
+                    while (i < steps - 5)
+                    {
+                        if (free[i] < need) { i++; continue; }
+                        int j = i; while (j < steps - 5 && free[j] >= need) j++;
+                        if ((j - i) >= 6)
+                        {
+                            // the best spot in this gap: the most units free, then the middle of that plateau
+                            int best = 0; for (int q = i; q < j; q++) best = Math.Max(best, free[q]);
+                            int a = i; while (free[a] < best) a++;
+                            int b2 = a; while (b2 + 1 < j && free[b2 + 1] == best) b2++;
+                            cuts.Add(Math.Round((a + b2) / 2.0) / 100.0);
+                        }
+                        i = j;
+                    }
+                }
+                cuts.Add(uw);
+                // no slivers: a column is at least ~a window wide, and the unit's edges stay with their neighbours
+                for (int q = cuts.Count - 2; q >= 1; q--)
+                    if (cuts[q] < 0.6 || cuts[q] > uw - 0.6 || cuts[q + 1] - cuts[q] < 1.0) cuts.RemoveAt(q);
+                for (int q = cuts.Count - 2; q >= 1; q--)
+                    if (cuts[q] - cuts[q - 1] < 1.0) cuts.RemoveAt(q);
+                // equal columns (within 6 cm)? then snap them exactly, so the wall repeats every column too
+                int nc = cuts.Count - 1;
+                bool uniform = nc > 1;
+                for (int q = 1; q < cuts.Count && uniform; q++) if (Math.Abs(cuts[q] - q * uw / nc) > 0.06) uniform = false;
+                if (uniform) for (int q = 1; q < cuts.Count - 1; q++) cuts[q] = q * uw / nc;
+                RowInfo ri = new RowInfo { atlas = atlas, row = f.row, units = units, uw = uw, cuts = cuts.ToArray(), cols = nc, shadeFrom = f.shadeFrom, uniform = uniform, colM = uw / nc, painted = f.unitColour != null };
+                ri.whole = new bool[units];
+                for (int u = 0; u < units; u++)
+                    foreach (Op o in lay[u])
+                    {
+                        if (bg(o)) continue;
+                        double m = Margin(o);
+                        for (int c = 1; c < ri.cols; c++) if (ri.cuts[c] > o.x0 - m && ri.cuts[c] < o.x1 + m) ri.whole[u] = true;
+                    }
+                // signatures: the openings in each column (kind and place, not colour or what's behind the glass);
+                // places match within 2.5 cm (equal columns of a row aren't always laid out to the millimetre)
+                string[] wallKey = new string[units];
+                List<double[]>[] sig = new List<double[]>[units * ri.cols];
+                for (int u = 0; u < units; u++)
+                {
+                    wallKey[u] = (f.shadeFrom >= 0 && u >= f.shadeFrom ? "s1" : "s0") + (f.unitColour != null ? "c" + string.Join(",", Array.ConvertAll(f.unitColour(u), v => v.ToString("F3"))) : "");
+                    for (int c = 0; c < ri.cols; c++)
+                    {
+                        double c0 = ri.cuts[c], c1 = ri.cuts[c + 1];
+                        List<Op> ops = new List<Op>(lay[u]); ops.Sort((x, y) => x.x0.CompareTo(y.x0));
+                        List<double[]> k = new List<double[]>();
+                        foreach (Op o in ops) if (!bg(o) && o.x1 > c0 && o.x0 < c1) k.Add(new double[] { o.k, o.x0 - c0, o.x1 - c0, o.y0, o.y1, o.lintel, o.sill ? 1 : 0, o.arch ? 1 : 0 });
+                        sig[u * ri.cols + c] = k;
+                    }
+                }
+                Func<int, int, bool> same = (i, j) =>
+                {
+                    if (wallKey[i / ri.cols] != wallKey[j / ri.cols]) return false;
+                    List<double[]> A = sig[i], Bs = sig[j];
+                    if (A.Count != Bs.Count) return false;
+                    for (int q = 0; q < A.Count; q++)
+                        for (int e = 0; e < 8; e++)
+                            if ((e == 0 || e >= 5) ? A[q][e] != Bs[q][e] : Math.Abs(A[q][e] - Bs[q][e]) > 0.025) return false;
+                    return true;
+                };
+                ri.alt = new int[units * ri.cols][];
+                for (int u = 0; u < units; u++)
+                    for (int c = 0; c < ri.cols; c++)
+                    {
+                        List<int> a = new List<int> { u * ri.cols + c };
+                        if (!ri.whole[u])
+                            for (int v = 0; v < units; v++)
+                                for (int c2 = 0; c2 < ri.cols; c2++)
+                                {
+                                    if ((v == u && c2 == c) || ri.whole[v] || (!uniform && c2 != c)) continue;
+                                    if (same(v * ri.cols + c2, u * ri.cols + c)) a.Add(v * ri.cols + c2);
+                                }
+                        ri.alt[u * ri.cols + c] = a.ToArray();
+                    }
+                rowInfo[atlas * 100 + f.row] = ri;
+            }
+        }
+
+        static string Key(Op o, double c0)
+        {
+            Func<double, string> r = v => Math.Round(v, 3).ToString("F3", System.Globalization.CultureInfo.InvariantCulture);
+            return o.k + "," + r(o.x0 - c0) + "," + r(o.x1 - c0) + "," + r(o.y0) + "," + r(o.y1) + "," + o.lintel + "," + (o.sill ? 1 : 0) + "," + (o.arch ? 1 : 0);
         }
         static double Clamp01(double v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
         static double Smooth(double e0, double e1, double x) { double t = Clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
@@ -135,8 +360,9 @@ namespace LundunGreybox
         static readonly double[][] Fascia5 = { C("1f2a3a"), C("2c4a36"), C("5c2224"), C("232323"), C("6a4a30") };
 
         // brick: base colour, variation, mortar
-        static readonly double[][] BrickBase = { C("8a4632"), C("b09668"), C("7e7058"), C("6e4a38"), C("9a5a3e") };   // red, yellow stock, dark stock, brown estate, warm warehouse red
-        static readonly double[][] BrickMortar = { C("b8b0a2"), C("c9c0aa"), C("a9a395"), C("a8a196"), C("bdb3a0") };
+        static readonly double[][] BrickBase = { C("8a4632"), C("b09668"), C("7e7058"), C("6e4a38"), C("9a5a3e"),
+            C("6f4136"), C("ad946a"), C("8c7655") };    // G8.6a shade 1: 5 plum-brown mansion brick, 6 yellow stock (Flemish), 7 buff estate brick
+        static readonly double[][] BrickMortar = { C("b8b0a2"), C("c9c0aa"), C("a9a395"), C("a8a196"), C("bdb3a0"), C("b2a99a"), C("c7bea8"), C("a9a296") };
 
         // ------------------------------------------------------------------ paint everything
         public static Atlas Paint(int atlas)
@@ -144,10 +370,12 @@ namespace LundunGreybox
             DressAtlas cv = new DressAtlas(W, H, 4100 + atlas);
             double[] smooth = new double[W * H];
             float[] glow = new float[W * H * 3];
-            List<Facade> list = atlas == 0 ? DefsA() : DefsB();
+            heights = new float[W * H];
+            List<Facade> list = Defs(atlas);
 
             PaintSwatches(cv, smooth);
             foreach (Facade f in list) PaintStrip(cv, smooth, glow, f, atlas);
+            localCoords = false; wrapPx = W; periodM = RepeatM; curShade = 0; relief = false;
             foreach (Facade f in list) Overlay(cv, f, atlas);
 
             // padding rows copy the strip's edge rows (no bleeding into the neighbour)
@@ -161,7 +389,8 @@ namespace LundunGreybox
                 }
             }
 
-            Atlas a = new Atlas { rgba = cv.px, glow = new byte[GlowW * GlowH * 4] };
+            Atlas a = new Atlas { rgba = cv.px, glow = new byte[GlowW * GlowH * 4], normal = NormalMap(atlas, list) };
+            heights = null;
             for (int i = 0; i < W * H; i++) a.rgba[i * 4 + 3] = (byte)Math.Round(Clamp01(smooth[i]) * 255);
             for (int y = 0; y < GlowH; y++)
                 for (int x = 0; x < GlowW; x++)
@@ -183,6 +412,56 @@ namespace LundunGreybox
             Array.Copy(px, from * W * 4, px, to * W * 4, W * 4);
             Array.Copy(s, from * W, s, to * W, W);
             Array.Copy(gl, from * W * 3, gl, to * W * 3, W * 3);
+            if (heights != null) Array.Copy(heights, from * W, heights, to * W, W);
+        }
+
+        // ------------------------------------------------------------------ G8.6a: the normal map (B1)
+        static float[] heights;                    // relief height (cm) of every texel, while painting
+        public const double NormalStrength = 0.55;  // how strongly the relief tilts the light (1 = true to the centimetres)
+
+        /// Tangent-space normals (Unity/OpenGL: +x along U, +y up the strip, +z out of the wall) from the relief heights.
+        /// Strips that aren't relief (roofs, shops, signs, glass, railway) and the padding stay flat.
+        static byte[] NormalMap(int atlas, List<Facade> list)
+        {
+            byte[] n = new byte[W * H * 4];
+            for (int i = 0; i < W * H; i++) { n[i * 4] = 128; n[i * 4 + 1] = 128; n[i * 4 + 2] = 255; n[i * 4 + 3] = 255; }
+            foreach (Facade f in list)
+            {
+                if (IsFlat(atlas, f.row)) continue;
+                double fh = FloorH(atlas, f.row), dx = 100.0 / PxPerM, dy = 100.0 * fh / Content;
+                int y0 = f.row * Pitch + Pad, y1 = y0 + Content - 1;
+                // a light blur first (2 px), so edges read as bevels rather than single-texel steps
+                float[] hb = new float[W * Content];
+                for (int y = y0; y <= y1; y++)
+                    for (int x = 0; x < W; x++)
+                    {
+                        double sum = 0; int cnt = 0;
+                        for (int oy = -1; oy <= 1; oy++)
+                        {
+                            int yy = Math.Max(y0, Math.Min(y1, y + oy));
+                            for (int ox = -1; ox <= 1; ox++) { int xx = (x + ox + W) % W; sum += heights[yy * W + xx]; cnt++; }
+                        }
+                        hb[(y - y0) * W + x] = (float)(sum / cnt);
+                    }
+                for (int y = y0; y <= y1; y++)
+                    for (int x = 0; x < W; x++)
+                    {
+                        int ry = y - y0;
+                        double hl = hb[ry * W + (x - 1 + W) % W], hr = hb[ry * W + (x + 1) % W];
+                        double hd = hb[Math.Max(0, ry - 1) * W + x], hu = hb[Math.Min(Content - 1, ry + 1) * W + x];
+                        double gx = (hr - hl) / (2 * dx) * NormalStrength, gy = (hu - hd) / (2 * dy) * NormalStrength;
+                        double nx = -gx, ny = -gy, nz = 1, len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                        int k = (y * W + x) * 4;
+                        n[k] = B(nx / len * 0.5 + 0.5); n[k + 1] = B(ny / len * 0.5 + 0.5); n[k + 2] = B(nz / len * 0.5 + 0.5); n[k + 3] = 255;
+                    }
+                // padding rows copy the strip's edge rows
+                for (int p = 1; p <= Pad; p++)
+                {
+                    Array.Copy(n, y0 * W * 4, n, (y0 - p) * W * 4, W * 4);
+                    if (y1 + p < H) Array.Copy(n, y1 * W * 4, n, (y1 + p) * W * 4, W * 4);
+                }
+            }
+            return n;
         }
 
         static void PaintSwatches(DressAtlas cv, double[] smooth)
@@ -211,6 +490,15 @@ namespace LundunGreybox
             f.cache = new List<Op>[units];
             for (int u = 0; u < units; u++) f.cache[u] = f.layout != null ? f.layout(u) : new List<Op>();
             double pyPerM = Content / fh;
+            // G8.6a: split rows are painted in unit coordinates (every unit's wall identical at the same x, repeating
+            // exactly every unit), two-shade plain rows in 16 m halves; everything else as before
+            localCoords = f.split || f.plainShade;
+            RowInfo info = f.split ? Info(atlas, f.row) : null;
+            // bricks, blocks and panels repeat every column on rows of equal columns (so a window can move to another
+            // column), every unit otherwise; the soft grime noise repeats every unit
+            periodM = f.plainShade ? ShadeHalf : info != null && info.uniform ? info.colM : f.split ? uw : RepeatM;
+            wrapPx = localCoords ? (f.plainShade ? ShadeHalf : f.split ? uw : RepeatM) * PxPerM : W;
+            relief = !IsFlat(atlas, f.row);
             for (int py = 0; py < Content; py++)
             {
                 int gy = f.row * Pitch + Pad + py;
@@ -220,20 +508,26 @@ namespace LundunGreybox
                     double xm = (px + 0.5) / PxPerM;
                     int u = Math.Min(units - 1, (int)(xm / uw));
                     double ux = xm - u * uw;
+                    int gx = px;
+                    curShade = 0;
+                    if (f.plainShade) { curShade = xm >= ShadeHalf ? 1 : 0; ux = xm - curShade * ShadeHalf; gx = (int)Math.Floor(ux * PxPerM); }
+                    else if (f.split) { curShade = f.shadeFrom >= 0 && u >= f.shadeFrom ? 1 : 0; gx = (int)Math.Floor(ux * PxPerM); }
                     Tx t = new Tx();
-                    Pixel(ref t, f, f.cache[u], u, ux, ym, uw, fh, px, gy, pyPerM);
+                    Pixel(ref t, f, f.cache[u], u, ux, ym, uw, fh, gx, gy, pyPerM);
                     int k = gy * W + px;
                     cv.px[k * 4] = B(t.r); cv.px[k * 4 + 1] = B(t.g); cv.px[k * 4 + 2] = B(t.b); cv.px[k * 4 + 3] = 255;
                     smooth[k] = t.s;
                     glow[k * 3] = (float)t.er; glow[k * 3 + 1] = (float)t.eg; glow[k * 3 + 2] = (float)t.eb;
+                    heights[k] = relief ? (float)t.h : 0f;
                 }
             }
+            localCoords = false; wrapPx = W; periodM = RepeatM; curShade = 0; relief = false;
         }
 
         static void Pixel(ref Tx t, Facade f, List<Op> ops, int u, double x, double y, double uw, double fh, int gx, int gy, double pyPerM)
         {
             Wall(ref t, f, u, x, y, gx, gy, pyPerM);
-            double streak = 0;
+            double streak = 0, shade = 1;
             // surrounds first (sills, lintels, hoods), then the openings over them
             foreach (Op o in ops)
             {
@@ -243,7 +537,12 @@ namespace LundunGreybox
                     {
                         double sv = y > o.y0 - 0.03 ? 0.9 : 0.78;
                         Set(ref t, 0.78 * sv + 0.1, 0.76 * sv + 0.1, 0.71 * sv + 0.1, 0.15);
+                        t.h = y > o.y0 - 0.03 ? 4.5 : 3.5;                                            // G8.6a: the sill stands out
+                        if (relief && y > o.y0 - 0.015) { t.r += 0.05; t.g += 0.05; t.b += 0.05; }       // its lit top edge
                     }
+                    // G8.6a: the shadow the sill throws on the wall under it
+                    else if (relief && o.sill && y < o.y0 - 0.1 && y >= o.y0 - 0.27 && x >= o.x0 - 0.05 && x < o.x1 + 0.05)
+                        shade = Math.Min(shade, 0.68 + 0.32 * Smooth(0, 0.17, o.y0 - 0.1 - y));
                     if (y < o.y0 - 0.1 && y > o.y0 - 0.1 - 1.4 && x >= o.x0 + 0.05 && x < o.x1 - 0.05)
                         streak = Math.Max(streak, (1 - (o.y0 - 0.1 - y) / 1.4) * (0.6 + 0.4 * Value(gx / 3.0, 0, 1 << 20, 7)));
                     Lintel(ref t, o, x, y, gx, gy);
@@ -251,10 +550,15 @@ namespace LundunGreybox
                     {
                         bool edge = x < o.x0 - 0.12 || x >= o.x1 + 0.12 || y >= o.y1 + 0.06;
                         Set(ref t, edge ? 0.74 : 0.86, edge ? 0.73 : 0.85, edge ? 0.7 : 0.82, 0.25);   // architrave
+                        t.h = edge ? 1.2 : 2.2;
                     }
                 }
+                // G8.6a: projecting bands and string courses throw a thin shadow on the wall below them
+                else if (relief && o.k == 'B' && y < o.y0 && y >= o.y0 - 0.08 && x >= o.x0 && x < o.x1 && o.y0 > 0.05)
+                    shade = Math.Min(shade, 0.76 + 0.24 * Smooth(0, 0.08, o.y0 - y));
             }
             if (streak > 0 && f.wall != 'S' && f.wall != 'F') { double k = 1 - 0.13 * streak; t.r *= k; t.g *= k; t.b *= k; }
+            if (shade < 1) { t.r *= shade; t.g *= shade; t.b *= shade; }
             foreach (Op o in ops) OpPixel(ref t, o, u, x, y, gx, gy, pyPerM);
             // ground-floor grime and a general darkening towards the bottom of the storey (shadow under the floor above)
             if (f.dirt && y < 0.6) { double k = 0.8 + 0.2 * Smooth(0, 0.6, y) + (Fbm(gx, gy, 12, 61) - 0.5) * 0.08; t.r *= k; t.g *= k; t.b *= k; }
@@ -268,19 +572,23 @@ namespace LundunGreybox
             double grime = 1 + (Fbm(gx, gy, 96, 11) - 0.5) * 0.14 + (Value(gx / 5.0, gy / 70.0, 1 << 20, 13) - 0.5) * 0.03;
             switch (f.wall)
             {
-                case 'K': Brick(ref t, f.brick, x + u * 1000.37, y, gx, gy, pyPerM, f.row); break;
+                case 'K': Brick(ref t, curShade == 1 && f.brick2 >= 0 ? f.brick2 : f.brick, localCoords ? x : x + u * 1000.37, y, gx, gy, pyPerM, f.row); break;
                 case 'E':
                 case 'U':
                 case 'Q':
                     {
                         double[] c = f.unitColour != null ? f.unitColour(u) : new[] { f.r, f.g, f.b };
+                        if (curShade == 1 && f.tint2 != null) c = new[] { c[0] * f.tint2[0], c[1] * f.tint2[1], c[2] * f.tint2[2] };
                         double v = 1 + (Fbm(gx, gy, 24, 21) - 0.5) * 0.05;
+                        double qh = 0;
                         if (f.wall == 'Q')
                         {
-                            double gy2 = (y % 0.4), gx2 = ((x + (Math.Floor(y / 0.4) % 2) * 0.6) % 1.2);
-                            if (gy2 < 0.035 || gx2 < 0.03) v *= 0.82; else if (gy2 < 0.06) v *= 1.04;
+                            double bl = Per(1.2);
+                            double gy2 = (y % 0.4), gx2 = ((x + (Math.Floor(y / 0.4) % 2) * bl / 2) % bl);
+                            if (gy2 < 0.035 || gx2 < 0.03) { v *= 0.82; qh = -1.6; } else if (gy2 < 0.06) v *= 1.04;
                         }
                         Set(ref t, c[0] * v, c[1] * v, c[2] * v, f.wall == 'E' ? 0.18 : 0.3);
+                        t.h = qh;
                         // hairline cracks and patches of older paint
                         if (Fbm(gx, gy, 40, 29) > 0.7) { t.r *= 0.975; t.g *= 0.975; t.b *= 0.97; }
                         break;
@@ -290,20 +598,25 @@ namespace LundunGreybox
                     {
                         double v = 0.56 + (Fbm(gx, gy, 32, 41) - 0.5) * 0.1 + (Value(gx / 4.0, gy / 40.0, 1 << 20, 43) - 0.5) * 0.035;
                         if (((int)(y / 0.15)) % 2 == 0) v *= 0.985;                                   // board marks
+                        bool joint = false;
                         if (f.wall == 'M')
                         {
-                            double px = x % 4.0, py = y % 2.9;
-                            if (px < 0.03 || py < 0.03) v *= 0.7;                                     // panel joints
+                            double px = x % Per(4.0), py = y % 2.9;
+                            if (px < 0.03 || py < 0.03) { v *= 0.7; joint = true; }                   // panel joints
                         }
                         Set(ref t, v, v * 0.99, v * 0.96, 0.12);
+                        t.h = joint ? -1.2 : 0;
                         break;
                     }
                 case 'T':
                     {
                         double v = 0.76 + (Fbm(gx, gy, 32, 51) - 0.5) * 0.08;
-                        double cy = y % 0.38, cx = (x + (Math.Floor(y / 0.38) % 2) * 0.45) % 0.9;
-                        if (cy < 0.012 || cx < 0.01) v *= 0.86;
+                        double sl = Per(0.9);
+                        double cy = y % 0.38, cx = (x + (Math.Floor(y / 0.38) % 2) * sl / 2) % sl;
+                        bool joint = cy < 0.012 || cx < 0.01;
+                        if (joint) v *= 0.86;
                         Set(ref t, v, v * 0.97, v * 0.9, 0.15);
+                        t.h = joint ? -0.6 : 0;
                         break;
                     }
                 case 'S':
@@ -340,16 +653,24 @@ namespace LundunGreybox
                 case 'Z':
                     {
                         // cornice: frieze, mouldings with dentils, coping
-                        double v = 0.86;
-                        if (y < 0.42) v = 0.84;
-                        else if (y < 0.47) v = 0.62;
-                        else if (y < 0.6) v = ((x % 0.18) < 0.09) ? 0.9 : 0.58;                        // dentils
-                        else if (y < 0.66) v = 0.95;
-                        else if (y < 0.72) v = 0.66;
-                        else if (y < 0.86) v = 0.92 - (y - 0.72) * 1.2;
-                        else v = 0.9;
+                        double v = 0.86, zh = 0;
+                        if (y < 0.42) { v = 0.84; zh = 0; }
+                        else if (y < 0.47) { v = 0.62; zh = 2; }
+                        else if (y < 0.6) { bool d = (x % 0.18) < 0.09; v = d ? 0.9 : 0.58; zh = d ? 6 : 2; }      // dentils
+                        else if (y < 0.66) { v = 0.95; zh = 7; }
+                        else if (y < 0.72) { v = 0.66; zh = 7.5; }
+                        else if (y < 0.86) { v = 0.92 - (y - 0.72) * 1.2; zh = 8 + (y - 0.72) * 50; }                // the cyma, curving out
+                        else { v = 0.9; zh = 15; }
+                        if (relief)
+                        {
+                            // a little more modelling: the dentils' undersides and the soffit in deeper shadow
+                            if (y >= 0.42 && y < 0.47) v *= 0.85;
+                            if (y >= 0.6 && y < 0.62) v *= 0.8;
+                            if (y >= 0.86 && y < 0.88) v *= 1.06;
+                        }
                         v *= 1 + (Fbm(gx, gy, 24, 93) - 0.5) * 0.06;
                         Set(ref t, v * f.r, v * f.g, v * f.b, 0.25);
+                        t.h = zh;
                         break;
                     }
                 case 'G':
@@ -364,9 +685,11 @@ namespace LundunGreybox
 
         static void Brick(ref Tx t, int pal, double x, double y, int gx, int gy, double pyPerM, int seed)
         {
-            const double ch = 0.075, bl = 0.225;
+            const double ch = 0.075;
+            bool flemish = pal == 2 || pal == 6;
+            // G8.6a: in a unit-coordinate strip, a whole number of bricks (or Flemish pairs) per unit, so units join cleanly
+            double bl = localCoords ? (flemish ? Per(0.3375) / 1.5 : Per(0.225)) : 0.225;
             int course = (int)Math.Floor(y / ch);
-            bool flemish = pal == 2;
             double len = bl, off = (course % 2) * bl * 0.5;
             double bx, fx; int bid;
             if (flemish)
@@ -381,10 +704,10 @@ namespace LundunGreybox
             double dx = Math.Min(fx, len - fx) * PxPerM, dy = Math.Min(fy, ch - fy) * pyPerM;
             double mortar = Clamp01(1 - Math.Min(dx, dy) / 0.65) * 0.8;
             double[] bc = BrickBase[pal], mc = BrickMortar[pal];
-            double tone = 1 + (R01(bid, course, 5 + seed) - 0.5) * (pal == 1 ? 0.22 : 0.18) + (R01(bid, course, 9) - 0.5) * 0.05;
+            double tone = 1 + (R01(bid, course, 5 + seed) - 0.5) * (pal == 1 || pal == 6 ? 0.22 : 0.18) + (R01(bid, course, 9) - 0.5) * 0.05;
             double warm = (R01(bid, course, 17) - 0.5) * 0.12;
             double r = bc[0] * tone * (1 + warm), g = bc[1] * tone, b = bc[2] * tone * (1 - warm * 0.5);
-            if (pal == 1 || pal == 2)
+            if (pal == 1 || pal == 2 || pal == 6)
             {
                 // London stock: dark flecks and the odd burnt brick
                 if (R01(gx, gy, 19) < 0.06) { r *= 0.7; g *= 0.7; b *= 0.72; }
@@ -392,6 +715,7 @@ namespace LundunGreybox
             }
             if (pal == 0 && R01(bid, course, 29) < 0.05) { r *= 0.72; g *= 0.68; b *= 0.7; }       // blue-black engineering bricks
             Set(ref t, r * (1 - mortar) + mc[0] * mortar, g * (1 - mortar) + mc[1] * mortar, b * (1 - mortar) + mc[2] * mortar, 0.08);
+            t.h = -1.1 * mortar / 0.8;                                                               // G8.6a: joints set back ~1 cm
         }
 
         static void Lintel(ref Tx t, Op o, double x, double y, int gx, int gy)
@@ -405,24 +729,32 @@ namespace LundunGreybox
                 case 5:
                     {
                         double v = y > top - 0.03 ? 0.66 : 0.82 + (Fbm(gx, gy, 16, 101) - 0.5) * 0.08;
-                        if (o.lintel == 5 && Math.Abs(x - (o.x0 + o.x1) / 2) < 0.1) v = 0.9;
+                        bool key = o.lintel == 5 && Math.Abs(x - (o.x0 + o.x1) / 2) < 0.1;
+                        if (key) v = 0.9;
+                        if (relief && y > top - 0.03) v = 0.9;                                           // G8.6a: the lit top of the stone, not a dark line
                         Set(ref t, v, v * 0.98, v * 0.92, 0.15);
+                        t.h = key ? 3.0 : 1.8;
                         break;
                     }
                 case 2:
                     {
-                        double v = (x - o.x0) % 0.075 < 0.012 ? 0.62 : 0.84;                          // soldier course
+                        bool j = (x - o.x0) % 0.075 < 0.012;
+                        double v = j ? 0.62 : 0.84;                                                    // soldier course
                         Set(ref t, 0.62 * v, 0.33 * v, 0.24 * v, 0.08);
+                        t.h = j ? -0.6 : 0.5;
                         break;
                     }
-                case 3: { double v = y > top - 0.05 ? 0.96 : y < o.y1 + 0.05 ? 0.66 : 0.88; Set(ref t, v, v * 0.99, v * 0.95, 0.25); break; }
+                case 3: { double v = y > top - 0.05 ? 0.96 : y < o.y1 + 0.05 ? 0.66 : 0.88; Set(ref t, v, v * 0.99, v * 0.95, 0.25); t.h = y > top - 0.05 ? 4.0 : 3.0; break; }
                 case 4:
                     {
                         double cx = (o.x0 + o.x1) / 2, w = (o.x1 - o.x0) / 2 + 0.05;
                         double arcY = o.y1 + 0.22 * (1 - Math.Pow((x - cx) / w, 2));
                         if (y > arcY + 0.02 || y < arcY - 0.22) return;
-                        double v = ((Math.Atan2(y - o.y1 + 0.6, x - cx) * 30) % 1 + 1) % 1 < 0.15 ? 0.6 : 0.9;
+                        bool j = ((Math.Atan2(y - o.y1 + 0.6, x - cx) * 30) % 1 + 1) % 1 < 0.15;
+                        double v = j ? 0.6 : 0.9;
+                        if (relief && !j && y < arcY - 0.17) v *= 0.82;                                 // G8.6a: the arch's underside, in shade
                         Set(ref t, 0.6 * v, 0.34 * v, 0.24 * v, 0.08);
+                        t.h = j ? -0.8 : 0.9;
                         break;
                     }
             }
@@ -452,6 +784,7 @@ namespace LundunGreybox
                         bool bar = lx < 0.05 || lx > w - 0.05 || ly < 0.05 || ly > h - 0.05 || Math.Abs(lx - w / 2) < 0.025;
                         if (bar) Set(ref t, o.frame, o.frame, o.frame * 0.97, 0.4);
                         else Glass(ref t, lx, ly, w, h, o.id, 0, o.lit, gx, gy, false);
+                        t.h = bar ? -5 : -8;
                         break;
                     }
                 case 'S': Shop(ref t, o, u, lx, ly, w, h, gx, gy); break;
@@ -460,6 +793,7 @@ namespace LundunGreybox
                         double v = 0.56 + ((ly % 0.08) < 0.025 ? -0.1 : 0.03) + (Fbm(gx, gy, 24, 111) - 0.5) * 0.1;
                         if (ly < 0.08) v = 0.4;
                         Set(ref t, v * o.r, v * o.g, v * o.b, 0.35);
+                        t.h = (ly % 0.08) < 0.025 ? -5 : -4;
                         break;
                     }
                 case 'G':
@@ -469,6 +803,8 @@ namespace LundunGreybox
                         double rust = Clamp01((0.5 - ly) * 2) * Fbm(gx, gy, 10, 115);
                         Set(ref t, o.r * v * (1 - rust * 0.4) + 0.3 * rust * 0.4, o.g * v * (1 - rust * 0.5) + 0.12 * rust * 0.5, o.b * v * (1 - rust * 0.6), 0.3);
                         if (Math.Abs(lx - w / 2) < 0.06 && Math.Abs(ly - 1.0) < 0.03) Set(ref t, 0.75, 0.75, 0.72, 0.6);   // handle
+                        t.h = (lx < 0.04 || lx > w - 0.04 || ly > h - 0.04) ? -2 : (ly % 0.18) < 0.03 ? -6.5 : -5.5;
+                        if (relief && ly > h - 0.2) { double k = 0.75 + 0.25 * Smooth(0, 0.2, h - ly); t.r *= k; t.g *= k; t.b *= k; }   // G8.6a: shade under the lintel
                         break;
                     }
                 case 'P':
@@ -477,6 +813,7 @@ namespace LundunGreybox
                         double v = edge ? 0.7 : 1 + (Fbm(gx, gy, 24, 117) - 0.5) * 0.1;
                         Set(ref t, o.r * v, o.g * v, o.b * v, o.style == 1 ? 0.75 : 0.3);
                         if (o.style == 2 && !edge) { double s = Clamp01((ly - h * 0.3) / h) * 0.15; t.r *= 1 - s; t.g *= 1 - s; t.b *= 1 - s; }   // rust streaks
+                        t.h = edge ? 0.6 : 1.2;
                         break;
                     }
                 case 'B':
@@ -484,21 +821,25 @@ namespace LundunGreybox
                         double v = ly < 0.02 ? 0.7 : ly > h - 0.02 ? 1.05 : 1;
                         v *= 1 + (Fbm(gx, gy, 24, 119) - 0.5) * 0.06;
                         Set(ref t, o.r * v, o.g * v, o.b * v, 0.2);
+                        t.h = ly < 0.02 || ly > h - 0.02 ? 1.0 : 1.8;
                         break;
                     }
-                case 'I': { double v = (lx < 0.02 || lx > w - 0.02) ? 0.75 : 1; Set(ref t, o.r * v, o.g * v, o.b * v, 0.35); break; }
+                case 'I': { double v = (lx < 0.02 || lx > w - 0.02) ? 0.75 : 1; Set(ref t, o.r * v, o.g * v, o.b * v, 0.35); t.h = (lx < 0.02 || lx > w - 0.02) ? 1.0 : 2.5; break; }
                 case 'R':
                     {
                         double v = 0.06 + ly / h * 0.05;
                         Set(ref t, v, v, v * 1.1, 0.2);
+                        t.h = -15;
                         if (o.lit > 0 && R01(o.id, 0, 121) < o.lit) { t.er = 0.55; t.eg = 0.5; t.eb = 0.4; }
                         break;
                     }
                 case 'L':
                     {
                         double v = (ly % 0.1) < 0.035 ? 0.25 : 0.55;
-                        if (lx < 0.04 || lx > w - 0.04 || ly < 0.04 || ly > h - 0.04) v = 0.4;
+                        bool fr = lx < 0.04 || lx > w - 0.04 || ly < 0.04 || ly > h - 0.04;
+                        if (fr) v = 0.4;
                         Set(ref t, v * o.r / 0.6, v * o.g / 0.6, v * o.b / 0.6, 0.35);
+                        t.h = fr ? -1 : (ly % 0.1) < 0.035 ? -4 : -2.5;
                         break;
                     }
                 case 'C': Curtain(ref t, o, lx, ly, w, h, gx, gy); break;
@@ -507,6 +848,7 @@ namespace LundunGreybox
                         double tx = lx % 0.15, ty = ly % 0.075;
                         double v = (tx < 0.008 || ty < 0.008) ? 0.75 : 1 + (R01((int)(lx / 0.15), (int)(ly / 0.075), o.id) - 0.5) * 0.12;
                         Set(ref t, o.r * v, o.g * v, o.b * v, 0.8);
+                        t.h = (tx < 0.008 || ty < 0.008) ? -0.4 : 0.3;
                         break;
                     }
                 case 'O':
@@ -514,8 +856,11 @@ namespace LundunGreybox
                         // loading doors: vertical planks, a centre split, iron straps
                         double v = 1 + ((lx % 0.15) < 0.015 ? -0.25 : 0) + (Fbm(gx, gy, 16, 123) - 0.5) * 0.15;
                         if (Math.Abs(lx - w / 2) < 0.02) v = 0.5;
-                        if (Math.Abs(ly - h * 0.2) < 0.03 || Math.Abs(ly - h * 0.8) < 0.03) v = 0.45;
+                        bool strap = Math.Abs(ly - h * 0.2) < 0.03 || Math.Abs(ly - h * 0.8) < 0.03;
+                        if (strap) v = 0.45;
                         Set(ref t, o.r * v, o.g * v, o.b * v, 0.25);
+                        t.h = strap ? -2.5 : (lx % 0.15) < 0.015 ? -4.5 : -3.5;
+                        if (relief && ly > h - 0.25) { double k = 0.7 + 0.3 * Smooth(0, 0.25, h - ly); t.r *= k; t.g *= k; t.b *= k; }
                         break;
                     }
                 case 'X':
@@ -523,6 +868,7 @@ namespace LundunGreybox
                         bool edge = lx < 0.05 || lx > w - 0.05 || ly < 0.05 || ly > h - 0.05;
                         double v = edge ? 0.55 : 1 + (Fbm(gx, gy, 24, 125) - 0.5) * 0.08;
                         Set(ref t, o.r * v, o.g * v, o.b * v, 0.5);
+                        t.h = edge ? 1.0 : 2.0;
                         break;
                     }
             }
@@ -536,11 +882,20 @@ namespace LundunGreybox
             if (lx < rv * 0.6 || ly > h - rv)
             {
                 double d = 0.32 + 0.1 * ly / h;
+                if (relief)
+                {
+                    // G8.6a: the reveal in proper shade: darkest in the head, deepest next to the frame
+                    bool head = ly > h - rv;
+                    double into = head ? (h - ly) / rv : lx / (rv * 0.6);          // 0 at the wall face … 1 at the frame
+                    d = head ? 0.2 + 0.08 * (1 - into) : 0.27 + 0.08 * (1 - into) + 0.06 * ly / h;
+                }
                 Set(ref t, d * 0.9, d * 0.88, d * 0.86, 0.1);
+                t.h = -2 - 6 * (ly > h - rv ? (h - ly) / rv : lx / (rv * 0.6));
                 return;
             }
             double ix = lx - rv * 0.6, iy = ly, iw = w - rv * 0.6, ih = h - rv;
             bool frame = ix < fw || ix > iw - fw || iy < fw || iy > ih - fw;
+            t.h = -8;
             bool bar = false;
             switch (o.style)
             {
@@ -553,14 +908,30 @@ namespace LundunGreybox
                 case 6: bar = (ix % (iw / 3)) < 0.02 || (iy % (ih / 4)) < 0.02; break;                                             // warehouse multi-pane
                 case 7: bar = false; break;                                                                                     // plain modern
             }
-            if (frame || bar) { Set(ref t, fr * (frame ? 1 : 0.96), fr * (frame ? 0.99 : 0.95), fr * 0.96, 0.45); return; }
+            if (frame || bar)
+            {
+                Set(ref t, fr * (frame ? 1 : 0.96), fr * (frame ? 0.99 : 0.95), fr * 0.96, 0.45);
+                t.h = frame ? -7 : -7.5;
+                if (relief) HeadShadow(ref t, ih - iy);
+                return;
+            }
             Glass(ref t, ix, iy, iw, ih, o.id, o.style, o.lit, gx, gy, o.frosted);
+            t.h = -9;
+            if (relief) HeadShadow(ref t, ih - iy);
             // balconette railings over the lower part
             if (o.rail && iy < 0.5)
             {
                 bool rb = (ix % 0.11) < 0.02 || Math.Abs(iy - 0.46) < 0.03 || (iy < 0.2 && Math.Abs(((ix % 0.33) - 0.165)) < 0.05 && Math.Abs(iy - 0.1) < 0.04);
-                if (rb) Set(ref t, 0.07, 0.07, 0.08, 0.5);
+                if (rb) { Set(ref t, 0.07, 0.07, 0.08, 0.5); t.h = -1.5; }
             }
+        }
+
+        /// G8.6a: the window head throws a soft shadow down the frame and glass (not on the lit part of a lit window).
+        static void HeadShadow(ref Tx t, double below)
+        {
+            if (below > 0.16) return;
+            double k = 0.74 + 0.26 * Smooth(0, 0.16, below);
+            t.r *= k; t.g *= k; t.b *= k;
         }
 
         /// Glass with something behind it. kind comes from the window's id, so each window is its own.
@@ -656,10 +1027,12 @@ namespace LundunGreybox
                 // steel security door
                 v = 0.55 + (Fbm(gx, gy, 10, 153) - 0.5) * 0.12 + ((lx % 0.12) < 0.02 ? -0.12 : 0);
                 Set(ref t, v * 0.95, v, v * 1.02, 0.45);
+                t.h = (lx % 0.12) < 0.02 ? -5 : -4;
                 return;
             }
             bool edge = lx < 0.05 || lx > w - 0.05 || ly > h - 0.05;
-            if (edge) { Set(ref t, o.r * 0.6, o.g * 0.6, o.b * 0.6, 0.5); return; }
+            if (edge) { Set(ref t, o.r * 0.6, o.g * 0.6, o.b * 0.6, 0.5); t.h = -2; return; }
+            t.h = -5;
             if (o.style == 0)
             {
                 // four-panel door with a letterbox and knocker
@@ -667,7 +1040,9 @@ namespace LundunGreybox
                 bool panel = (px > 0.12 && px < pw - 0.05) && ((ly > 0.15 && ly < h * 0.45) || (ly > h * 0.52 && ly < h - 0.15));
                 bool bevel = panel && (px < 0.15 || px > pw - 0.08 || Math.Abs(ly - 0.15) < 0.03 || Math.Abs(ly - h * 0.52) < 0.03);
                 if (bevel) v *= 0.8; else if (panel) v *= 1.06;
+                if (relief && ly > h - 0.22) v *= 0.78 + 0.22 * Smooth(0, 0.22, h - ly);       // G8.6a: in the doorway's shade at the top
                 Set(ref t, o.r * v, o.g * v, o.b * v, 0.55);
+                t.h = bevel ? -6 : panel ? -5.2 : -4.6;
                 if (Math.Abs(ly - h * 0.48) < 0.03 && Math.Abs(lx - w / 2) < 0.15) Set(ref t, 0.78, 0.66, 0.3, 0.7);   // brass letterbox
                 if (Math.Abs(ly - h * 0.65) < 0.04 && Math.Abs(lx - w / 2) < 0.04) Set(ref t, 0.8, 0.68, 0.32, 0.7);
                 return;
@@ -682,6 +1057,7 @@ namespace LundunGreybox
         {
             // o.style: 0 open (display + interior), 1 vacant (whitewashed), 2 café, 3 dark (closed)
             bool mull = lx < 0.05 || lx > w - 0.05 || ly < 0.05 || ly > h - 0.05 || Math.Abs(lx - w / 2) < 0.03;
+            t.h = mull ? -3 : -6;
             if (mull) { Set(ref t, 0.12, 0.12, 0.13, 0.5); return; }
             int sx = (int)(lx / 0.4), sy = (int)(ly / 0.35);
             double fy = ly / h;
