@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -206,7 +207,7 @@ public class LundunBarks : MonoBehaviour
     public static string VoiceFor(GameObject who)
     {
         string[] v = VoicesFor(who);
-        return v[(int)(Hash(who != null ? who.GetInstanceID().ToString() : "") % (uint)v.Length)];
+        return v[(int)(Hash(who != null ? RuntimeHelpers.GetHashCode(who).ToString() : "") % (uint)v.Length)];   // identity hash: no GetInstanceID (obsolete in Unity 6.6)
     }
 
     static uint Hash(string s) { unchecked { uint h = 2166136261; foreach (char c in s) { h ^= c; h *= 16777619; } return h; } }
@@ -216,7 +217,7 @@ public class LundunBarks : MonoBehaviour
 
     private readonly List<Speaking> now = new List<Speaking>();
     private readonly Dictionary<string, float> lineUsed = new Dictionary<string, float>();
-    private readonly Dictionary<int, float> personUsed = new Dictionary<int, float>();
+    private readonly Dictionary<GameObject, float> personUsed = new Dictionary<GameObject, float>();
     private float lastAny = -99f;
     private readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
     private readonly HashSet<string> missing = new HashSet<string>();
@@ -263,7 +264,7 @@ public class LundunBarks : MonoBehaviour
         if (Flat(who.transform.position, james) > hear) return null;
         Tidy();
         if (now.Count >= MaxAtOnce || Time.unscaledTime - lastAny < AnyGap) return null;
-        int key = who.GetInstanceID();
+        GameObject key = who;
         float t;
         if (personUsed.TryGetValue(key, out t) && Time.unscaledTime - t < PersonGap) return null;
         foreach (Speaking s in now) if (s.who == who) return null;

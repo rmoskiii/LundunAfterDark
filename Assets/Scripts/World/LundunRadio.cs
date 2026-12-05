@@ -101,7 +101,7 @@ public class LundunRadio : MonoBehaviour
 
     static void OnSceneUnloaded(Scene s)
     {
-        if (Instance != null && Instance.boundScene == s.handle) Instance.Unbind("city unloaded");
+        if (Instance != null && Instance.bound && Instance.boundScene == s) Instance.Unbind("city unloaded");
     }
 
     /// A supported city scene: one with a VehicleSystem among its roots (the Prototype and test scenes have none).
@@ -177,7 +177,7 @@ public class LundunRadio : MonoBehaviour
 
     // ------------------------------------------------------------------ state
     public static RadioNewsDesk News = new RadioNewsDesk();               // reported incidents, per mode, this session
-    int boundScene = -1;
+    Scene boundScene;                                  // compared as a Scene (Unity 6.6 made Scene.handle a SceneHandle)
     bool bound;
     int mode;                                                             // 0 Free Roam, 1 Story
     VehicleSystem vehicles;
@@ -258,7 +258,7 @@ public class LundunRadio : MonoBehaviour
     {
         StopStation("rebind", true);
         if (feed != null) feed.LoseEligibility("rebind");
-        boundScene = s.handle; bound = true;
+        boundScene = s; bound = true;
         LundunOccupancy.Forget();
         vehicles = null;
         foreach (GameObject g in s.GetRootGameObjects())
@@ -278,7 +278,7 @@ public class LundunRadio : MonoBehaviour
     {
         StopStation(reason, true);
         if (feed != null) { feed.LoseEligibility(reason); feed.Unbind(); }
-        bound = false; vehicles = null; boundScene = -1; canPlay = false; lastCanPlay = false;
+        bound = false; vehicles = null; boundScene = default(Scene); canPlay = false; lastCanPlay = false;
         LundunOccupancy.Forget();
         Log("idle (" + reason + "), no scene references held");
     }

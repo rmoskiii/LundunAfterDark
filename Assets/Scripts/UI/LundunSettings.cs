@@ -393,7 +393,7 @@ public partial class LundunSettings : MonoBehaviour
         Row(dt, "CAMERA", "camera", new[] { "THIRD", "FIRST", "STEADY" }, SetCamera, ref y);                // v50: STEADY = first person, no head bob
         Row(dt, "INCIDENT POP-UP", "popup", new[] { "ON", "OFF" }, SetPopUp, ref y);                       // G8.1a: only the pop-up; the pause menu keeps FOOTAGE and SHARE
         Row(dt, "RADIO", "radio", new[] { "ON", "STREAMER-SAFE", "OFF" }, SetRadio, ref y);                 // G8.2a: STREAMER-SAFE plays only the approved list
-        foreach (Image ri in groups["radio"]) { TextMeshProUGUI rt = ri.GetComponentInChildren<TextMeshProUGUI>(); if (rt != null) { rt.fontSize = 20f; rt.characterSpacing = 1f; } }
+        foreach (Image rdi in groups["radio"]) { TextMeshProUGUI rdt = rdi.GetComponentInChildren<TextMeshProUGUI>(); if (rdt != null) { rdt.fontSize = 20f; rdt.characterSpacing = 1f; } }
         Row(dt, "VOICES", "voices", new[] { "VOICE + TEXT", "VOICE ONLY", "OFF" }, SetVoices, ref y);         // G8.2b: people's lines
         foreach (Image vi in groups["voices"]) { TextMeshProUGUI vt = vi.GetComponentInChildren<TextMeshProUGUI>(); if (vt != null) { vt.fontSize = 20f; vt.characterSpacing = 1f; } }
         if (LundunClips.CanClip)                                                                             // G8.1c: iPhone (and the Editor, simulated)
