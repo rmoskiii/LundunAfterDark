@@ -17,7 +17,7 @@ public static class LundunBuildingKitBuilder
     const string Dir = "Assets/World/Generated/BuildingKit";
     const string MatDir = "Assets/World/Materials";
     const string PrefKey = "Lundun.BuildingKit";
-    const int ArtVersion = 8;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board, 7 = G8.6a depth, normal maps, window columns, two shades, 8 = G8.6a Pass 2 wall wear. Bump when the painting code changes, so the atlases are redrawn
+    const int ArtVersion = 9;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board, 7 = G8.6a depth, normal maps, window columns, two shades, 8 = G8.6a Pass 2 wall wear, 9 = G8.6a Pass 3 glass blinds, normal maps off. Bump when the painting code changes, so the atlases are redrawn
 
     static LundunBuildingKitBuilder() { Generator.UseBuildingKit = EditorPrefs.GetBool(PrefKey, true); }
 
@@ -49,7 +49,7 @@ public static class LundunBuildingKitBuilder
         string vfile = Dir + "/version.txt";
         bool redraw = force || !File.Exists(vfile) || File.ReadAllText(vfile).Trim() != ArtVersion.ToString()
                       || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B.png") == null
-                      || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A_Normal.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B_Normal.png") == null;
+                      || (KitArt.NormalMaps && (AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A_Normal.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B_Normal.png") == null));
         try
         {
             for (int a = 0; a < 2; a++)
@@ -61,7 +61,8 @@ public static class LundunBuildingKitBuilder
                     KitArt.Atlas at = KitArt.Paint(a);
                     SaveTexture(Dir + "/Kit_" + n + ".png", at.rgba, KitArt.W, KitArt.H, true);
                     SaveTexture(Dir + "/Kit_" + n + "_Glow.png", at.glow, KitArt.GlowW, KitArt.GlowH, false);
-                    SaveNormalMap(Dir + "/Kit_" + n + "_Normal.png", at.normal, KitArt.W, KitArt.H);      // G8.6a
+                    if (KitArt.NormalMaps) SaveNormalMap(Dir + "/Kit_" + n + "_Normal.png", at.normal, KitArt.W, KitArt.H);      // G8.6a
+                    else AssetDatabase.DeleteAsset(Dir + "/Kit_" + n + "_Normal.png");                                         // G8.6a Pass 3: off (memory)
                 }
                 MakeMaterial(a);
             }
@@ -114,8 +115,14 @@ public static class LundunBuildingKitBuilder
         m.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_" + n + "_Glow.png"));
         if (!m.HasProperty("_EmissionColor") || m.GetColor("_EmissionColor").maxColorComponent < 0.01f) m.SetColor("_EmissionColor", Color.white * 1.3f);
         // G8.6a: the relief (URP Lit's own normal map slot; the meshes carry tangents)
-        Texture2D nm = AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_" + n + "_Normal.png");
-        if (nm != null)
+        Texture2D nm = KitArt.NormalMaps ? AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_" + n + "_Normal.png") : null;
+        if (nm == null)
+        {
+            // G8.6a Pass 3: normal maps switched off (KitArt.NormalMaps) — the painted depth stays, no tangents, no map
+            m.SetTexture("_BumpMap", null);
+            m.DisableKeyword("_NORMALMAP");
+        }
+        else
         {
             m.SetTexture("_BumpMap", nm);
             m.SetTextureScale("_BumpMap", Vector2.one); m.SetTextureOffset("_BumpMap", Vector2.zero);

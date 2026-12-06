@@ -17,7 +17,7 @@ namespace LundunGreybox
 {
     public static partial class Generator
     {
-        static Random wrng;
+        static Random wrng, trng;
         // How thickly the props are spread, and the most of each one in one dressing run. The city, Brixtun and Kingsmere
         // are dressed separately and the budget (about +60k triangles, about 4 MB) is for all three together.
         const double Dense = 0.22;
@@ -61,6 +61,24 @@ namespace LundunGreybox
                         if (chord || brace) a.Put(x + i, y + j, chord ? c : c.Scale(0.85), 1);
                     }
             }
+            // G8.6a Pass 3: a helipad (yellow ring, white H on dark grey)
+            if (a.AllocTail("wp_helipad", 64, 64, out x, out y))
+            {
+                Col bg = Col.Hex("3a3d40"), ring = Col.Hex("eec21c"), hcol = Col.Hex("f2f2ee");
+                for (int i = 0; i < 64; i++)
+                    for (int j = 0; j < 64; j++)
+                    {
+                        double dx = i - 31.5, dy = j - 31.5, r = Math.Sqrt(dx * dx + dy * dy);
+                        Col c = bg;
+                        if (r > 25 && r < 29) c = ring;
+                        bool hh = (Math.Abs(dx + 9) < 3 || Math.Abs(dx - 9) < 3) && Math.Abs(dy) < 14 || Math.Abs(dy) < 2.5 && Math.Abs(dx) < 10;
+                        if (hh) c = hcol;
+                        a.Put(x + i, y + j, c, 1);
+                    }
+            }
+            // G8.6a Pass 3 swatches (appended after everything Pass 2 put in the atlas)
+            foreach (var kv in new Dictionary<string, string> { { "wp_ledwhite", "dfeaff" }, { "wp_bmu", "d9dbd6" } })
+                if (a.AllocTail(kv.Key, 16, 16, out x, out y)) a.Fill(x, y, 16, 16, Col.Hex(kv.Value));
         }
 
         /// An estate agent's board: what it is in big letters, the agent's name under it.
@@ -78,6 +96,7 @@ namespace LundunGreybox
         static void DressWallProps()
         {
             wrng = new Random(6262);
+            trng = new Random(6363);                    // G8.6a Pass 3: tower tops have their own numbers, so Pass 2's props don't move
             propTris.Clear();
             int dishes = 0, acs = 0, alarms = 0, boxes = 0, boards = 0, boarded = 0, pipes = 0, roof = 0, aerials = 0;
             foreach (BuildingInfo b in blds)
@@ -172,7 +191,7 @@ namespace LundunGreybox
                     pipes++;
                 }
 
-                // flat roofs: tanks, plant rooms, condensers, vents, rails (not the towers: Pass 3 rebuilds them)
+                // flat roofs: tanks, plant rooms, condensers, vents, rails (not the towers: they get theirs below)
                 if (t != KitType.Tower && t != KitType.Garages)
                     foreach (RoofSpot rf in s.roofs)
                     {
@@ -191,6 +210,26 @@ namespace LundunGreybox
             }
             D.Count("wall props: satellite dishes", dishes); D.Count("wall props: air-con units", acs); D.Count("wall props: alarm boxes", alarms);
             D.Count("wall props: window boxes", boxes); D.Count("wall props: agents' boards", boards); D.Count("wall props: boarded windows", boarded);
+            // G8.6a Pass 3: tower tops, after everything above so none of it moves
+            foreach (BuildingInfo b in blds)
+            {
+                KitSpots s = KitSpotsFor(b);
+                KitPlan p = KitPlanFor(b);
+                if (s == null || p == null) continue;
+                KitType t = p.type;
+                // G8.6a Pass 3: towers — red aircraft lights, the lit crown line, and on the top roof a window-cleaning
+                // cradle and sometimes a helipad (the Peninsula's big roofs)
+                if (t == KitType.Tower || t == KitType.EstTower)
+                {
+                    int t0 = Tris();
+                    foreach (double[] l in s.lights) SBox(mGlow, new V2(l[0], l[2]), p.r, 0.3, 0.3, l[1] - 0.3, l[1] + 0.3, S("wp_redlight"), true);
+                    foreach (CrownSpot c in s.crowns) VQuad(mGlow, c.a + c.o * 0.03, c.b + c.o * 0.03, c.y - 0.35, c.y - 0.05, S("wp_ledwhite"), c.o);
+                    RoofSpot best = null;
+                    foreach (RoofSpot rf in s.roofs) if (rf.hl >= 4 && rf.hw >= 4 && (best == null || rf.y > best.y + 0.01)) best = rf;
+                    if (best != null && t == KitType.Tower) TowerRoof(best, b.district == "D_CANARY_PEN");
+                    Book("tower tops", t0);
+                }
+            }
             foreach (var kv in propTris) D.Count("triangles: " + kv.Key, kv.Value);
             D.Count("wall props: downpipes", pipes); D.Count("roof props", roof); D.Count("roof props: aerials", aerials);
         }
@@ -363,6 +402,32 @@ namespace LundunGreybox
             return made;
         }
 
+        /// G8.6a Pass 3: a window-cleaning cradle on rails along the roof's long side; on some big Peninsula roofs a helipad.
+        static void TowerRoof(RoofSpot rf, bool peninsula)
+        {
+            V2 f = rf.f.Norm, l = f.Left;
+            double y = rf.y;
+            bool pad = peninsula && rf.hl > 9 && rf.hw > 9 && trng.NextDouble() < 0.35;
+            if (pad)
+            {
+                double r = Math.Min(7.5, Math.Min(rf.hl, rf.hw) - 1.5);
+                V2 c = rf.c;
+                SBox(mSolid, c, f, r + 0.3, r + 0.3, y, y + 0.5, S("wp_weight"));             // the deck
+                UVRect u = A["wp_helipad"];
+                V2 a0 = c - f * r - l * r, a1 = c + f * r - l * r, a2 = c + f * r + l * r, a3 = c - f * r + l * r;
+                mSolid.Quad(new P3(a0, y + 0.52, u.u0, u.v0), new P3(a1, y + 0.52, u.u1, u.v0), new P3(a2, y + 0.52, u.u1, u.v1), new P3(a3, y + 0.52, u.u0, u.v1), 0, 1, 0);
+                return;
+            }
+            // rails along the long side, the cradle's carriage and its arm
+            double rl = Math.Max(2, rf.hl - 1.2), side = rf.hw - 1.0;
+            foreach (int e in new[] { -1, 1 }) SBox(mSolid, rf.c + l * (side - 0.8 + e * 0.6), f, rl, 0.06, y, y + 0.18, S("wp_rail"));
+            double at = (trng.NextDouble() * 2 - 1) * (rl - 2);
+            V2 cc = rf.c + l * (side - 0.8) + f * at;
+            SBox(mSolid, cc, f, 1.4, 1.0, y + 0.18, y + 2.4, S("wp_bmu"), true);
+            Beam(mSolid, new Vec(cc.x, y + 2.2, cc.z), new Vec(cc.x + l.x * 4.2, y + 3.0, cc.z + l.z * 4.2), 0.12, S("wp_bmu"));
+            Beam(mSolid, new Vec(cc.x + l.x * 4.2, y + 3.0, cc.z + l.z * 4.2), new Vec(cc.x + l.x * 4.2, y + 1.6, cc.z + l.z * 4.2), 0.02, S("wp_pipe"));
+        }
+
         static void Aerial(V2 c, double y)
         {
             UVRect g = S("wp_dishback");
@@ -400,7 +465,7 @@ namespace LundunGreybox
                     V2 site;
                     if (!CraneSite(b, sites, out site)) continue;
                     double top = 0;
-                    foreach (BuildingInfo o in blds) if (V2.Dist(o.c, site) < 75) top = Math.Max(top, o.h);
+                    foreach (BuildingInfo o in blds) if (V2.Dist(o.c, site) < 75) { KitSpots ks = KitSpotsFor(o); top = Math.Max(top, Math.Max(o.h, ks != null ? ks.top : 0)); }
                     double jib = Math.Max(34, top + 14);
                     double yaw = cr.NextDouble() * Math.PI * 2;
                     int t0 = Tris();

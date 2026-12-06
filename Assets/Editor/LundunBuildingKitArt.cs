@@ -486,7 +486,7 @@ namespace LundunGreybox
                 }
             }
 
-            Atlas a = new Atlas { rgba = cv.px, glow = new byte[GlowW * GlowH * 4], normal = NormalMap(atlas, list) };
+            Atlas a = new Atlas { rgba = cv.px, glow = new byte[GlowW * GlowH * 4], normal = NormalMaps ? NormalMap(atlas, list) : null };
             heights = null;
             for (int i = 0; i < W * H; i++) a.rgba[i * 4 + 3] = (byte)Math.Round(Clamp01(smooth[i]) * 255);
             for (int y = 0; y < GlowH; y++)
@@ -514,7 +514,10 @@ namespace LundunGreybox
 
         // ------------------------------------------------------------------ G8.6a: the normal map (B1)
         static float[] heights;                    // relief height (cm) of every texel, while painting
-        public const double NormalStrength = 0.55;  // how strongly the relief tilts the light (1 = true to the centimetres)
+        public const double NormalStrength = 0.55;
+        /// G8.6a Pass 3: the kit's normal maps and the meshes' tangents are switched off to save memory (≈ 25 MB across the
+        /// map) and per-pixel work on the phone. The painted depth stays. Set true and re-run Lundun → 21, 28, 29 to bring them back.
+        public const bool NormalMaps = false;  // how strongly the relief tilts the light (1 = true to the centimetres)
 
         /// Tangent-space normals (Unity/OpenGL: +x along U, +y up the strip, +z out of the wall) from the relief heights.
         /// Strips that aren't relief (roofs, shops, signs, glass, railway) and the padding stay flat.
@@ -1213,7 +1216,16 @@ namespace LundunGreybox
                 return;
             }
             double rk = 0.6 + 0.8 * cloud + 0.2 * fy;
+            if (o.style != 4 && R01(o.id, 7, 185) < 0.09) rk *= 0.55;                  // G8.6a Pass 3: the odd darker (tinted, empty) panel
             double r = tint[0] * rk, g = tint[1] * rk, b = tint[2] * rk;
+            // G8.6a Pass 3: blinds pulled part-way down behind some panels (pale slats from the head down)
+            double blind = o.style == 4 || R01(o.id, 3, 181) > 0.18 ? 0 : 0.12 + 0.5 * R01(o.id, 5, 183);
+            bool slats = blind > 0 && ly > h - 0.12 - blind * (h - 0.12 - spandrel);
+            if (slats)
+            {
+                double sv = (ly % 0.06) < 0.012 ? 0.85 : 1.0;
+                r = (0.34 * sv) * 0.55 + r * 0.45; g = (0.34 * sv) * 0.55 + g * 0.45; b = (0.33 * sv) * 0.55 + b * 0.45;
+            }
             // a faint view in: ceiling, desks
             bool ceiling = ly > h - 0.5;
             if (ceiling) { r *= 0.85; g *= 0.85; b *= 0.85; }
@@ -1224,6 +1236,7 @@ namespace LundunGreybox
             if (lit)
             {
                 double k = ceiling ? ((lx % 0.8) < 0.5 ? 0.7 : 0.4) : 0.28 + 0.06 * Math.Sin(lx * 9);
+                if (slats) k = 0.3;                                                     // light through the blind
                 t.er = 0.78 * k; t.eg = 0.86 * k; t.eb = 0.95 * k;
                 if (o.style == 4) { t.er = 0.8; t.eg = 0.72; t.eb = 0.58; }
             }

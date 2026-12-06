@@ -182,7 +182,7 @@ public static class LundunHighStreetBuilder
         mesh.SetUVs(0, uv);
         mesh.SetTriangles(md.tri, 0);
         mesh.RecalculateNormals();
-        if (md.material != null && md.material.StartsWith("Bld_Kit")) mesh.RecalculateTangents();   // G8.6a: the kit's normal map needs tangents
+        if (KitArt.NormalMaps && md.material != null && md.material.StartsWith("Bld_Kit")) mesh.RecalculateTangents();   // G8.6a: the kit's normal map needs tangents
         mesh.RecalculateBounds();
         return mesh;
     }

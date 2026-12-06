@@ -46,10 +46,14 @@ namespace LundunGreybox
             public List<double[]> chimneys = new List<double[]>();        // x, z, top of the stack, width
             public List<RoofSpot> roofs = new List<RoofSpot>();
             public List<WallSpot> walls = new List<WallSpot>();           // plain walls standing on the ground (sides, backs)
+            public List<double[]> lights = new List<double[]>();          // Pass 3: red aircraft lights (x, y, z)
+            public List<CrownSpot> crowns = new List<CrownSpot>();        // Pass 3: lit crown lines round tower tops
+            public double top;                                            // Pass 3: the highest thing on the plot (0 = not recorded)
         }
+        public class CrownSpot { public V2 a, b, o; public double y; }
         /// A window or door: a, b its bottom corners (left, right as seen from outside), o the wall's outward normal.
         public class WinSpot { public V2 a, b, o; public double y0, y1, storeyY; public char k; public bool sill, front; public int atlas, row; }
-        public class RoofSpot { public V2 c, f; public double hl, hw, y; }     // a flat roof: centre, long axis, half sizes, height
+        public class RoofSpot { public V2 c, f; public double hl, hw, y; public bool tower; }     // a flat roof: centre, long axis, half sizes, height
         public class WallSpot { public V2 a, b, o; public double y0, y1; public bool front; }
         static Dictionary<BuildingInfo, KitSpots> kitSpots = new Dictionary<BuildingInfo, KitSpots>();
         /// G8.6a Pass 2: the kit's spots on a plot, or null (no kit, or the plain boxes).
@@ -914,34 +918,251 @@ namespace LundunGreybox
                 FlatRoof(0, sA, sB, d0 + inset, d1 - inset, top);
             }
 
-            // ---------------------------------------------------------- towers (Circus, Peninsula)
+            // ---------------------------------------------------------- towers (Circus, Peninsula) — G8.6a Pass 3
+            // Every tower is a podium/lobby, a shaft and a top. The Peninsula's are modern glass (stepped, chamfered with a
+            // pyramid, a lit lantern, or a spire); Knightsbury Circus's are 1960s–80s stone and concrete (podium and slab,
+            // an expressed core, or pilotis), each with an overhanging roof slab. Same plot and footprint as before; the top
+            // may rise up to ~12 m above the old roof line. The form is picked from the variety stream, so the plot's own
+            // random numbers (and everything else on it) are unchanged.
             public void Tower(bool peninsula)
             {
-                int[] skins = { KitArt.B_GlassBlue, KitArt.B_GlassGreen, KitArt.B_GlassSilver, KitArt.B_OfficeDark, KitArt.B_OfficeStone };
-                int skin = skins[Pick(skins.Length)];
+                Random fr = rv ?? new Random(1);
                 double lobby = 4.8, fh = 3.8;
                 int floors = Math.Max(6, (int)((h - lobby) / fh));
-                int tier1 = (int)(floors * (0.72 + rnd.NextDouble() * 0.15));
-                double inset1 = Chance(0.5) ? 0.0 : 0.8, inset2 = 2.2 + rnd.NextDouble() * 1.5;
-                double e1 = lobby + tier1 * fh, e2 = lobby + floors * fh;
-                // lobby all round (glass, lit), canopy over the front door
-                Ring(1, KitArt.B_Lobby, 0, 0, 0, lobby);
-                LBox(1, -4, 4, -Math.Min(2.5, Math.Max(0.6, Room)), 0, lobby - 0.6, lobby - 0.3, -1, KitArt.S_Steel, KitArt.S_Galv);
-                for (int f = 0; f < tier1; f++) Ring(1, skin, inset1, Pick(20), lobby + fh * f, lobby + fh * (f + 1));
-                if (inset1 > 0) FlatRing(1, 0, inset1, lobby);
-                for (int f = tier1; f < floors; f++) Ring(1, skin, inset2, Pick(20), lobby + fh * f, lobby + fh * (f + 1));
-                FlatRing(1, inset1, inset2, e1);
-                // plant on the roof, sometimes a mast
-                double pi = inset2 + 3.0;
+                double e2 = lobby + floors * fh;
+                if (peninsula)
+                {
+                    int[] skins = { KitArt.B_GlassBlue, KitArt.B_GlassGreen, KitArt.B_GlassSilver, KitArt.B_OfficeDark, KitArt.B_OfficeStone };
+                    int skin = skins[fr.Next(skins.Length)];
+                    int form = fr.Next(4);
+                    bool chamfer = form == 1 && W > 18 && D > 18;
+                    if (chamfer)
+                    {
+                        double c = Math.Max(2.4, Math.Min(W, D) * 0.16);
+                        Lobby(0, lobby, true);
+                        V2[] ring = Oct(0.0, c);
+                        for (int f = 0; f < floors; f++) RingPoly(1, skin, ring, lobby + fh * f, lobby + fh * (f + 1), Pick(20));
+                        PolyRoof(ring, e2);
+                        // the pyramid top (steel), a red light at the apex
+                        double ph = Math.Max(3, Math.Min(Math.Min(12, Math.Min(W, D) * 0.32), h + 12 - e2));     // never more than 12 m over the old height
+                        V2 apex = P(0, D / 2);
+                        for (int i = 0; i < ring.Length; i++)
+                        {
+                            V2 a = ring[i], b = ring[(i + 1) % ring.Length];
+                            V2 o = Out(a, b);
+                            double ny = 0.6;
+                            Tri3(1, KitArt.S_Steel, a, e2, b, e2, apex, e2 + ph, o.x, ny, o.z);
+                        }
+                        Light(apex, e2 + ph + 0.3);
+                        Top(e2 + ph);
+                        return;
+                    }
+                    // stepped (two or three tiers), lantern or spire
+                    int tiers = form == 0 ? 3 : 2;
+                    double[] ins = { 0, 0.8 + fr.NextDouble() * 1.2, 2.6 + fr.NextDouble() * 1.4 };
+                    if (fr.NextDouble() < 0.5) ins[1] = 0;
+                    int t1 = (int)(floors * (tiers == 3 ? 0.55 : 0.75)), t2 = tiers == 3 ? (int)(floors * 0.82) : floors;
+                    Lobby(ins[0], lobby, false);
+                    int lanternFrom = form == 2 ? floors - 2 : floors;
+                    for (int f = 0; f < floors; f++)
+                    {
+                        double inset = f < t1 ? ins[0] : f < t2 ? ins[1] : ins[2];
+                        if (tiers == 2 && f >= t1) inset = ins[2];
+                        int row = f >= lanternFrom ? KitArt.B_Lobby : skin;                       // the lantern: two lit floors
+                        Ring(1, row, inset + (f >= lanternFrom ? 0.6 : 0), Pick(20), lobby + fh * f, lobby + fh * (f + 1));
+                    }
+                    double eT1 = lobby + t1 * fh, eT2 = lobby + t2 * fh;
+                    double iTop = ins[2];
+                    if (tiers == 3) { FlatRing(1, ins[0], ins[1], eT1); FlatRing(1, ins[1], ins[2], eT2); }
+                    else FlatRing(1, ins[0], ins[2], eT1);
+                    if (form == 2)
+                    {
+                        // lantern: a thin roof slab overhanging the lit floors, a light strip round its edge (dressing)
+                        LBox(1, -W / 2 + iTop - 0.4, W / 2 - iTop + 0.4, iTop - 0.4, D - iTop + 0.4, e2, e2 + 0.5, -1, KitArt.S_Steel, KitArt.S_Galv);
+                        FlatRing(1, iTop, iTop + 0.6, e2 - fh * 2);
+                        Crown(iTop - 0.4, e2 + 0.5);
+                        PlantTop(iTop, e2 + 0.5);
+                        return;
+                    }
+                    FlatRoof(1, -W / 2 + iTop, W / 2 - iTop, iTop, D - iTop, e2);
+                    Parapet(1, -W / 2 + iTop, W / 2 - iTop, iTop, D - iTop, e2, 1.1, KitArt.B_Concrete, KitArt.B_Concrete, KitArt.S_Steel);
+                    double top = PlantTop(iTop, e2);
+                    if (form == 3)
+                    {
+                        // a slender spire on the plant room
+                        double sh = Math.Max(3, Math.Min(10 + fr.NextDouble() * 2, h + 12 - top));            // never more than 12 m over the old height
+                        V2 c = P(0, D / 2);
+                        Spire(c, top, 1.1, sh);
+                        Light(c, top + sh + 0.3);
+                        Top(top + sh);
+                    }
+                    else { Crown(iTop, e2 + 1.1); Corners(iTop, top); }
+                    return;
+                }
+                // ---- Knightsbury Circus: stone and concrete, 1960s–80s
+                {
+                    int[] skins = { KitArt.B_OfficeStone, KitArt.B_OfficeStone, KitArt.B_OfficeDark, KitArt.B_GlassSilver };
+                    int skin = skins[fr.Next(skins.Length)];
+                    int form = fr.Next(3);
+                    double si = Math.Min(2.5, Math.Min(W, D) * 0.12);                         // the slab's setback off the podium
+                    if (form == 2)
+                    {
+                        // pilotis: the ground floor glazed and set back behind square columns
+                        double rec = 1.8;
+                        Ring(1, KitArt.B_Lobby, rec, Pick(4), 0, lobby);
+                        Soffit(0, rec, lobby);
+                        Columns(0.35, lobby, 5.0);
+                        si = 0;
+                    }
+                    else
+                    {
+                        // podium: lobby, then a stone storey all round
+                        Lobby(0, lobby, false);
+                    }
+                    int pod = form == 0 ? 1 : 0;
+                    for (int f = 0; f < pod; f++) Ring(1, KitArt.B_OfficeStone, 0, Pick(20), lobby + fh * f, lobby + fh * (f + 1));
+                    double sIn = form == 0 ? si : 0;
+                    if (pod > 0) FlatRing(1, 0, sIn, lobby + fh * pod);
+                    for (int f = pod; f < floors - 1; f++) Ring(1, skin, sIn, Pick(20), lobby + fh * f, lobby + fh * (f + 1));
+                    // a recessed, dark plant floor under the roof slab
+                    Ring(1, KitArt.B_OfficeDark, sIn + 0.9, Pick(20), lobby + fh * (floors - 1), e2);
+                    Soffit(sIn, sIn + 0.9, e2 - 0.01);
+                    // the overhanging roof slab ("hat")
+                    double ov = 0.6;
+                    LBox(1, -W / 2 + sIn - ov, W / 2 - sIn + ov, sIn - ov, D - sIn + ov, e2, e2 + 0.7, -1, KitArt.S_Concrete, KitArt.S_Concrete);
+                    double top = e2 + 0.7;
+                    if (form == 1)
+                    {
+                        // an expressed concrete service core up the back, rising above the roof
+                        double cw = Math.Min(7, W * 0.3);
+                        KitSpots keep = spots; spots = null;          // not a wall for the Pass 2 props (they'd move)
+                        Plain(1, KitArt.B_Concrete, P(cw / 2, D - sIn + 0.6), P(-cw / 2, D - sIn + 0.6), Back, 0, top + 4.5);
+                        Plain(1, KitArt.B_Concrete, P(cw / 2, D - sIn - 0.2), P(cw / 2, D - sIn + 0.6), Right, 0, top + 4.5);
+                        Plain(1, KitArt.B_Concrete, P(-cw / 2, D - sIn + 0.6), P(-cw / 2, D - sIn - 0.2), Left, 0, top + 4.5);
+                        LBox(1, -cw / 2, cw / 2, D - sIn - 4.0, D - sIn + 0.6, top, top + 4.5, KitArt.B_Concrete, 0, KitArt.S_Concrete);
+                        spots = keep;
+                        Corners(sIn, top + 4.5);
+                        Top(top + 4.5);
+                    }
+                    else { RoofSpotOnly(sIn, top); Corners(sIn, top); Top(top); }
+                }
+            }
+
+            /// The glazed lobby all round, with a canopy over the front door (chamfered towers: across the cut corners too).
+            void Lobby(double inset, double lobby, bool chamfer)
+            {
+                if (chamfer)
+                {
+                    double c = Math.Max(2.4, Math.Min(W, D) * 0.16);
+                    RingPoly(1, KitArt.B_Lobby, Oct(0, c), 0, lobby, Pick(4));
+                }
+                else Ring(1, KitArt.B_Lobby, inset, 0, 0, lobby);
+                double cw = Math.Min(W * 0.45, 9);
+                LBox(1, -cw / 2, cw / 2, inset - Math.Min(3.0, Math.Max(0.6, Room)), inset, lobby - 0.6, lobby - 0.3, -1, KitArt.S_Steel, KitArt.S_Galv);
+            }
+
+            /// A plant room on the roof (if there's room); returns the top of whatever is highest.
+            double PlantTop(double inset, double y)
+            {
+                double pi = inset + 3.0;
                 if (W - 2 * pi > 4 && D - 2 * pi > 4)
                 {
-                    Ring(1, KitArt.B_Plant, pi, 0, e2, e2 + 4.5);
-                    FlatRoof(1, -W / 2 + pi, W / 2 - pi, pi, D - pi, e2 + 4.5);
+                    Ring(1, KitArt.B_Plant, pi, 0, y, y + 4.5);
+                    FlatRoof(1, -W / 2 + pi, W / 2 - pi, pi, D - pi, y + 4.5);
+                    Top(y + 4.5);
+                    return y + 4.5;
                 }
-                FlatRoof(1, -W / 2 + inset2, W / 2 - inset2, inset2, D - inset2, e2);
-                Parapet(1, -W / 2 + inset2, W / 2 - inset2, inset2, D - inset2, e2, 1.1, KitArt.B_Concrete, KitArt.B_Concrete, KitArt.S_Steel);
-                if (peninsula && Chance(0.35)) LBox(1, -0.3, 0.3, D / 2 - 0.3, D / 2 + 0.3, e2 + 4.5, e2 + 4.5 + 10 + rnd.NextDouble() * 10, -1, KitArt.S_Steel, KitArt.S_Red);
+                Top(y);
+                return y;
             }
+
+            /// Pass 3: record a roof (for the dressing's tower roof props) without drawing anything more.
+            void RoofSpotOnly(double inset, double y)
+            {
+                if (spots != null) spots.roofs.Add(new RoofSpot { c = P(0, D / 2), f = p.r, hl = W / 2 - inset, hw = D / 2 - inset, y = y, tower = true });
+            }
+
+            // Octagon (chamfered rectangle) at an inset, corners cut by c, in Ring order (front, right, back, left).
+            V2[] Oct(double i, double c)
+            {
+                double s0 = -W / 2 + i, s1 = W / 2 - i, d0 = i, d1 = D - i;
+                return new[] { P(s0 + c, d0), P(s1 - c, d0), P(s1, d0 + c), P(s1, d1 - c), P(s1 - c, d1), P(s0 + c, d1), P(s0, d1 - c), P(s0, d0 + c) };
+            }
+            V2 Out(V2 a, V2 b)
+            {
+                V2 e = (b - a).Norm, o = new V2(e.z, -e.x);
+                V2 m = (a + b) * 0.5;
+                return V2.Dot(o, m - p.c) < 0 ? o * -1 : o;
+            }
+            void RingPoly(int atlas, int row, V2[] pts, double y0, double y1, int k)
+            {
+                for (int i = 0; i < pts.Length; i++) Units(atlas, row, pts[i], pts[(i + 1) % pts.Length], Out(pts[i], pts[(i + 1) % pts.Length]), y0, y1, k + i * 3);
+            }
+            void PolyRoof(V2[] pts, double y)
+            {
+                int row = KitArt.B_RoofFlat;
+                V2 c = P(0, D / 2);
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    V2 a = pts[i], b = pts[(i + 1) % pts.Length];
+                    B.Tri(new P3(c, y, 0.5 * W / Tex, KitArt.V(row, 0.5)), new P3(a, y, V2.Dot(a - c, p.r) / Tex, KitArt.V(row, 0.5 + V2.Dot(a - c, p.n) / D)),
+                          new P3(b, y, V2.Dot(b - c, p.r) / Tex, KitArt.V(row, 0.5 + V2.Dot(b - c, p.n) / D)), 0, 1, 0);
+                }
+                if (spots != null) spots.roofs.Add(new RoofSpot { c = c, f = p.r, hl = W / 2 - 1, hw = D / 2 - 1, y = y, tower = true });
+            }
+            void Tri3(int atlas, int sw, V2 a, double ya, V2 b, double yb, V2 c, double yc, double nx, double ny, double nz)
+            {
+                double u, v; KitArt.SwatchUV(sw, out u, out v);
+                M(atlas).Tri(new P3(a, ya, u, v), new P3(b, yb, u, v), new P3(c, yc, u, v), nx, ny, nz);
+            }
+            /// A slender four-sided spire.
+            void Spire(V2 c, double y, double half, double hgt)
+            {
+                V2[] q = { c + (p.r * -half) + p.n * half, c + p.r * half + p.n * half, c + p.r * half - p.n * half, c - p.r * half - p.n * half };
+                V2 apexXZ = c;
+                for (int i = 0; i < 4; i++) { V2 o = Out(q[i], q[(i + 1) % 4]); Tri3(1, KitArt.S_Galv, q[i], y, q[(i + 1) % 4], y, apexXZ, y + hgt, o.x, 0.2, o.z); }
+            }
+            /// Thin columns round the edge of a recessed ground floor.
+            void Columns(double half, double y1, double every)
+            {
+                foreach (int side in new[] { 0, 1 })
+                {
+                    double d = side == 0 ? half : D - half;
+                    int n = Math.Max(2, (int)Math.Round(W / every) + 1);
+                    for (int i = 0; i < n; i++) { double s = -W / 2 + half + (W - 2 * half) * i / (n - 1); LBox(1, s - half, s + half, d - half, d + half, 0, y1, -1, KitArt.S_Concrete, KitArt.S_Concrete, false); }
+                }
+                foreach (int side in new[] { -1, 1 })
+                {
+                    double s = side * (W / 2 - half);
+                    int n = Math.Max(2, (int)Math.Round(D / every) + 1);
+                    for (int i = 1; i < n - 1; i++) { double d = half + (D - 2 * half) * i / (n - 1); LBox(1, s - half, s + half, d - half, d + half, 0, y1, -1, KitArt.S_Concrete, KitArt.S_Concrete, false); }
+                }
+            }
+            /// The underside of an overhang between two insets, facing down.
+            void Soffit(double i0, double i1, double y)
+            {
+                if (i1 <= i0 + 0.05) return;
+                double s0 = -W / 2 + i0, s1 = W / 2 - i0;
+                Swatch(1, KitArt.S_PaleConc, P(s0, i0), P(s1, i0), P(s1, i1), P(s0, i1), y, y, y, y, 0, -1, 0);
+                Swatch(1, KitArt.S_PaleConc, P(s0, D - i1), P(s1, D - i1), P(s1, D - i0), P(s0, D - i0), y, y, y, y, 0, -1, 0);
+                Swatch(1, KitArt.S_PaleConc, P(s0, i1), P(-W / 2 + i1, i1), P(-W / 2 + i1, D - i1), P(s0, D - i1), y, y, y, y, 0, -1, 0);
+                Swatch(1, KitArt.S_PaleConc, P(W / 2 - i1, i1), P(s1, i1), P(s1, D - i1), P(W / 2 - i1, D - i1), y, y, y, y, 0, -1, 0);
+            }
+            // Things the dressing adds on top (it owns the glow): red aircraft lights, the lit crown line, the height.
+            void Light(V2 c, double y) { if (spots != null) spots.lights.Add(new[] { c.x, y, c.z }); }
+            void Corners(double inset, double y)
+            {
+                double s0 = -W / 2 + inset, s1 = W / 2 - inset;
+                foreach (V2 q in new[] { P(s0, inset), P(s1, inset), P(s1, D - inset), P(s0, D - inset) }) Light(q + (P(0, D / 2) - q).Norm * 0.4, y + 0.4);
+            }
+            void Crown(double inset, double y)
+            {
+                if (spots == null) return;
+                double s0 = -W / 2 + inset, s1 = W / 2 - inset;
+                V2[] q = { P(s0, inset), P(s1, inset), P(s1, D - inset), P(s0, D - inset) };
+                for (int i = 0; i < 4; i++) spots.crowns.Add(new CrownSpot { a = q[i], b = q[(i + 1) % 4], o = Out(q[i], q[(i + 1) % 4]), y = y });
+            }
+            void Top(double y) { if (spots != null) spots.top = Math.Max(spots.top, y); }
 
             /// A storey all the way round the plot (inset from every side).
             void Ring(int atlas, int row, double inset, int k, double y0, double y1)
@@ -1034,6 +1255,22 @@ namespace LundunGreybox
                 FlatRoof(1, -W / 2, W / 2, 0, D, e);
                 LBoxRing(1, -3, 3, D / 2 - 2, D / 2 + 2, e, e + 3.2, KitArt.B_Concrete);                         // lift motor room
                 LBox(1, -3, 3, -Math.Min(2.5, Math.Max(0.6, Room)), 0, gf - 0.35, gf - 0.05, -1, KitArt.S_Concrete, KitArt.S_Bitumen);   // entrance canopy
+                // G8.6a Pass 3: balconies stacked up the back in columns (some floors have had theirs taken off), a red
+                // light on the lift room. Last, with the variety stream, so nothing above changes.
+                Random fr = rv ?? new Random(1);
+                double uw = KitArt.UnitW(1, row);
+                int n = Math.Max(1, (int)Math.Round(W / uw));
+                double sc = W / (n * uw);
+                int phase = fr.Next(2);
+                for (int i = 0; i < n; i++)
+                {
+                    if ((i + phase) % 2 != 0) continue;
+                    double bc = W / 2 - (i + 0.5) * uw * sc;
+                    for (int f = 1; f < floors; f++)
+                        if (fr.NextDouble() < 0.85) Balcony(bc, Math.Min(1.4, uw * sc * 0.4), gf + fh * f, true);
+                }
+                Light(P(0, D / 2), e + 3.6);
+                Top(e + 3.2);
             }
 
             public void Deck()
