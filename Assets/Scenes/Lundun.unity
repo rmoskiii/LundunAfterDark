@@ -1187270,8 +1187270,9 @@ MonoBehaviour:
   peopleController: {fileID: 9100000, guid: b739af1d210644ac7901de75b167cb44, type: 2}
   districtFlavour: 0.6
   spawnNearest: 45
-  spawnFarthest: 110
-  despawnBeyond: 140
+  pedSpawnNearest: 30
+  pedSpawnFarthest: 80
+  pedDespawnBeyond: 105
   tickEvery: 0.25
   spawnsPerTick: 2
   shoveSpeed: 3.5

@@ -198,6 +198,8 @@ namespace LundunGreybox
             if (Kingsmere) DressKingsmere();        // E8: flags, the palace railings and gates, deckchairs, the arch's lettering (after everything)
             DressCityPlan();                        // V2a step 2: lawns, gardens, the riverside, Rye Common, the freight depot, the rec (own random numbers, last)
             DressCctv();                            // V2d: CCTV on junctions, shops, estates, offices and doors (own random numbers, after everything)
+            DressWallProps();                       // G8.6a Pass 2: dishes, air-con, alarms, window boxes, boards, pipes, roof props (own random numbers, after everything)
+            DressCranes();                          // G8.6a Pass 2: tower cranes by the tall buildings (own random numbers, last)
 
             foreach (MeshData m in new[] { mSolid, mCut, mGlow }) D.meshes.AddRange(Chunk(m));
             int v = 0; foreach (MeshData m in D.meshes) v += m.VertexCount;
@@ -304,6 +306,7 @@ namespace LundunGreybox
             if (Kingsmere) KingsmereAtlas(a);       // E8: flags, deckchair stripes, the arch's lettering, the clock
             ShopWindowArt.Paint(a);                 // V2c: six shop interiors (in the unused ends of the shelves above)
             CctvArt.Paint(a);                       // V2d: the two CCTV plates (likewise)
+            WallPropsAtlas(a);                      // G8.6a Pass 2 (appended)
             return a;
         }
 

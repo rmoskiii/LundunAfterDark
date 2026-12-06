@@ -106,6 +106,7 @@ namespace LundunGreybox
         static void DressFurniture()
         {
             frng = new Random(3030);
+            scaffolded.Clear();                     // G8.6a Pass 2: the wall props keep off scaffolded fronts
             foreach (BuildingInfo b in blds)
             {
                 KitPlan p = KitPlanFor(b);
@@ -579,6 +580,7 @@ namespace LundunGreybox
                 bool ok = (p.type == KitType.Terrace || p.type == KitType.Parade || p.type == KitType.Stucco || p.type == KitType.Georgian);
                 if (!ok || frng.NextDouble() > 0.2) continue;
                 Scaffold(p);
+                scaffolded.Add(p);
                 made++;
             }
             D.Count("scaffolds", made);

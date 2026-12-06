@@ -137,6 +137,7 @@ namespace LundunGreybox
         static double periodM = RepeatM;    // …= this many metres
         static int curShade;                // 0 or 1
         static bool relief;                 // this strip gets the painted depth and the normal map (not roofs, shops, signs, glass)
+        static double curWear;              // G8.6a Pass 2 (B3a): how weathered this strip is (0 none … 1 heavy)
         /// A repeat length adjusted so a whole number fit in the period (bricks, blocks, panels line up across a seam).
         static double Per(double len) { return localCoords ? periodM / Math.Max(1, Math.Round(periodM / len)) : len; }
 
@@ -148,6 +149,91 @@ namespace LundunGreybox
         static readonly int[] FlatB = { Swatch, B_GlassBlue, B_GlassGreen, B_OfficeStone, B_OfficeDark, B_Lobby, B_RoofFlat, B_Plant, B_GlassSilver, B_EstShop,
             B_RailArchLo, B_RailArchHi, B_Girder, B_Train, B_Station };
         public static bool IsFlat(int atlas, int row) { return Array.IndexOf(atlas == 0 ? FlatA : FlatB, row) >= 0; }
+
+        // ------------------------------------------------------------------ G8.6a Pass 2 (B3a): wall wear
+        // How weathered each strip is. Strips belong to building types, and types to districts, so this is the agreed
+        // mix: Knightsbury light, Peckam / Brixtun and the Canary warehouses medium, Gilmore's estates heavier, the
+        // Peninsula's glass none. Flat strips (roofs, shops, signs, glass, railway) get none.
+        static readonly double[] WearA = {
+            0,    0.5,  0.5,  0.45, 0.3,  0,    0,                    // swatch, brick red, brick yellow, render, stucco, slate, flat roof
+            0.6,  0.6,  0.55, 0.6,  0.6,  0.55, 0.45,                 // terrace up red / yellow / painted, terrace ground ×3, bay
+            0.6,  0.6,  0.55, 0,    0.3,  0.3,                        // parade up red / yellow / painted, shop ground, stucco up, stucco ground
+            0.35, 0.35, 0.35, 0.35, 0,    0.4,  0.35, 0.35,           // mansion up / ground, Georgian up / ground, mansard, cornice, plain mansion, plain Georgian
+            0,    0,    0,    0 };                                    // pub ground, Wheel signs, Brixtun signs, girders
+        static readonly double[] WearB = {
+            0,    1.0,  1.0,  1.0,  1.0,  0.9,  1.0,  1.0,            // swatch, concrete, panels, deck, back, estate brick up, estate ground, garages
+            0.9,  1.0,  0.6,  0.6,  0.6,  0,    0,    0,    0,    0,  // tower up, stair core, warehouse up yellow / red / ground, glass ×2, office stone, office dark, lobby
+            0,    0,    0.9,  0,    0.9,  0.6,  0.6,  0.9,  0,        // flat roof, plant, balcony, glass silver, estate brick, warehouse yellow / red, tower up B, estate shop
+            0,    0,    0,    0,    0 };                              // railway
+        public static double WearOf(int atlas, int row) { return IsFlat(atlas, row) ? 0 : (atlas == 0 ? WearA : WearB)[row]; }
+
+        /// Thin vertical rivulets: 0..1, repeating with the strip (so units and columns still join).
+        static double Rivulet(int gx, double widthPx, int seed)
+        {
+            double wrap = localCoords ? wrapPx : W;
+            int n = Math.Max(1, (int)Math.Round(wrap / widthPx));
+            return Value(gx * n / wrap, 0.5, n, seed);
+        }
+
+        /// Weathering on top of what a wall pixel already has: rain runs under sills and bands (rust-coloured under the
+        /// estates' slabs), soot under the floor above, damp at the foot of ground-floor walls, blotches, weathered
+        /// concrete and faded paint. Openings (windows, doors, shopfronts) are left alone. Colour only: heights are
+        /// untouched, so the normal maps don't change.
+        static void Wear(ref Tx t, Facade f, List<Op> ops, double x, double y, double fh, int gx, int gy)
+        {
+            double w = curWear;
+            if (w <= 0 || f.wall == 'S' || f.wall == 'F' || f.wall == 'G') return;
+            double run = 0, rust = 0;
+            foreach (Op o in ops)
+            {
+                if ("WADFSUGCOXLRT".IndexOf(o.k) >= 0)
+                {
+                    double top = o.y1 + ((o.k == 'A' || o.arch) ? (o.x1 - o.x0) / 2 : 0);
+                    if (x >= o.x0 - 0.02 && x < o.x1 + 0.02 && y >= o.y0 - 0.02 && y < top + 0.02) return;
+                }
+                // rain runs from under a sill (longer and stronger the more worn the wall)
+                if ((o.k == 'W' || o.k == 'A') && o.sill)
+                {
+                    double len = 1.1 + 1.3 * w, d = o.y0 - 0.1 - y;
+                    if (d > 0 && d < len && x >= o.x0 - 0.02 && x < o.x1 + 0.02)
+                    {
+                        double r = Rivulet(gx, 9, 601) * 0.65 + Rivulet(gx, 3.5, 603) * 0.35;
+                        run = Math.Max(run, Math.Pow(1 - d / len, 1.3) * Smooth(0.28, 0.72, r));
+                    }
+                }
+                // …and from under bands, string courses, slabs and balcony fronts
+                else if ((o.k == 'B' || o.k == 'P') && o.y0 > 0.05 && x >= o.x0 && x < o.x1)
+                {
+                    double len = 0.5 + 0.9 * w, d = o.y0 - y;
+                    if (d > 0 && d < len)
+                    {
+                        double r = Rivulet(gx, 14, 607) * 0.7 + Rivulet(gx, 4, 609) * 0.3;
+                        double v = Math.Pow(1 - d / len, 1.4) * Smooth(0.45, 0.85, r);
+                        run = Math.Max(run, v * 0.8);
+                        if (f.brick == 3 || f.wall == 'N' || f.wall == 'M') rust = Math.Max(rust, v);   // the estates' steel and concrete
+                    }
+                }
+            }
+            double k = 1;
+            k -= (0.2 + 0.3 * w) * run;
+            k -= 0.16 * w * Smooth(fh - 0.55, fh, y) * (0.6 + 0.4 * Fbm(gx, gy, 40, 611));          // soot under the floor above
+            k -= 0.16 * w * Math.Max(0, Fbm(gx, gy, 90, 613) - 0.5) * 2.2;                         // big soft blotches
+            if (f.wall == 'N' || f.wall == 'M') k -= 0.1 * w * Smooth(0.5, 0.85, Rivulet(gx, 20, 617)) * (0.5 + 0.5 * y / fh);   // concrete runs
+            t.r *= k; t.g *= k; t.b *= k;
+            if (rust > 0) { double q = 0.22 * w * rust; t.r *= 1 + q * 0.15; t.g *= 1 - q * 0.25; t.b *= 1 - q * 0.55; }
+            // damp and a green tidemark at the foot of ground-floor walls
+            if (f.dirt)
+            {
+                double tide = 0.22 + 0.3 * w * Fbm(gx, gy, 30, 619);
+                if (y < tide) { double q = (1 - y / tide) * (0.35 + 0.3 * w); t.r *= 1 - q * 0.32; t.g *= 1 - q * 0.22; t.b *= 1 - q * 0.36; }
+            }
+            // faded patches on painted walls
+            if (f.unitColour != null && (f.wall == 'E' || f.wall == 'U' || f.wall == 'Q'))
+            {
+                double q = 0.35 * w * Math.Max(0, Fbm(gx, gy, 60, 621) - 0.5) * 2;
+                t.r += (0.8 - t.r) * q; t.g += (0.79 - t.g) * q; t.b += (0.76 - t.b) * q;
+            }
+        }
 
         /// The two shades (B2): mansion, Georgian and stucco rows in atlas A, the estate's brick rows in atlas B.
         static void ApplyShades(List<Facade> L, int atlas)
@@ -194,7 +280,10 @@ namespace LundunGreybox
             public int atlas, row, units, cols, shadeFrom = -1; public double uw, colM; public bool uniform;
             public bool painted;      // each unit is a house painted its own colour: a storey keeps its house's unit
             public double[] cuts; public int[][] alt; public bool[] whole;
+            public Opening[][] open;  // G8.6a Pass 2: each unit's windows and doors (strip metres), for the wall props
         }
+        /// G8.6a Pass 2: a window or door of a unit, in strip metres (x across the unit, y up the storey).
+        public struct Opening { public char k; public double x0, x1, y0, y1; public bool sill; }
         static readonly Dictionary<int, RowInfo> rowInfo = new Dictionary<int, RowInfo>();
         static readonly object infoLock = new object();
 
@@ -287,6 +376,14 @@ namespace LundunGreybox
                 if (uniform) for (int q = 1; q < cuts.Count - 1; q++) cuts[q] = q * uw / nc;
                 RowInfo ri = new RowInfo { atlas = atlas, row = f.row, units = units, uw = uw, cuts = cuts.ToArray(), cols = nc, shadeFrom = f.shadeFrom, uniform = uniform, colM = uw / nc, painted = f.unitColour != null };
                 ri.whole = new bool[units];
+                ri.open = new Opening[units][];
+                for (int u = 0; u < units; u++)
+                {
+                    List<Opening> ol = new List<Opening>();
+                    foreach (Op o in lay[u])
+                        if (o.k == 'W' || o.k == 'A' || o.k == 'D') ol.Add(new Opening { k = o.k, x0 = o.x0, x1 = o.x1, y0 = o.y0, y1 = o.y1, sill = o.sill });
+                    ri.open[u] = ol.ToArray();
+                }
                 for (int u = 0; u < units; u++)
                     foreach (Op o in lay[u])
                     {
@@ -375,7 +472,7 @@ namespace LundunGreybox
 
             PaintSwatches(cv, smooth);
             foreach (Facade f in list) PaintStrip(cv, smooth, glow, f, atlas);
-            localCoords = false; wrapPx = W; periodM = RepeatM; curShade = 0; relief = false;
+            localCoords = false; wrapPx = W; periodM = RepeatM; curShade = 0; relief = false; curWear = 0;
             foreach (Facade f in list) Overlay(cv, f, atlas);
 
             // padding rows copy the strip's edge rows (no bleeding into the neighbour)
@@ -499,6 +596,7 @@ namespace LundunGreybox
             periodM = f.plainShade ? ShadeHalf : info != null && info.uniform ? info.colM : f.split ? uw : RepeatM;
             wrapPx = localCoords ? (f.plainShade ? ShadeHalf : f.split ? uw : RepeatM) * PxPerM : W;
             relief = !IsFlat(atlas, f.row);
+            curWear = WearOf(atlas, f.row);
             for (int py = 0; py < Content; py++)
             {
                 int gy = f.row * Pitch + Pad + py;
@@ -521,7 +619,7 @@ namespace LundunGreybox
                     heights[k] = relief ? (float)t.h : 0f;
                 }
             }
-            localCoords = false; wrapPx = W; periodM = RepeatM; curShade = 0; relief = false;
+            localCoords = false; wrapPx = W; periodM = RepeatM; curShade = 0; relief = false; curWear = 0;
         }
 
         static void Pixel(ref Tx t, Facade f, List<Op> ops, int u, double x, double y, double uw, double fh, int gx, int gy, double pyPerM)
@@ -560,6 +658,7 @@ namespace LundunGreybox
             if (streak > 0 && f.wall != 'S' && f.wall != 'F') { double k = 1 - 0.13 * streak; t.r *= k; t.g *= k; t.b *= k; }
             if (shade < 1) { t.r *= shade; t.g *= shade; t.b *= shade; }
             foreach (Op o in ops) OpPixel(ref t, o, u, x, y, gx, gy, pyPerM);
+            if (curWear > 0) Wear(ref t, f, ops, x, y, fh, gx, gy);       // G8.6a Pass 2
             // ground-floor grime and a general darkening towards the bottom of the storey (shadow under the floor above)
             if (f.dirt && y < 0.6) { double k = 0.8 + 0.2 * Smooth(0, 0.6, y) + (Fbm(gx, gy, 12, 61) - 0.5) * 0.08; t.r *= k; t.g *= k; t.b *= k; }
         }

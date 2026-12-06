@@ -37,6 +37,23 @@ namespace LundunGreybox
         public static KitPlan KitPlanFor(BuildingInfo b) { KitPlan p; return kitPlans.TryGetValue(b, out p) ? p : null; }
 
         static Dictionary<BuildingInfo, KitPlan> kitPlans = new Dictionary<BuildingInfo, KitPlan>();
+
+        // G8.6a Pass 2: where the kit put each building's windows, chimneys, flat roofs and plain walls, for the wall and
+        // roof props (Generator.DressWallProps). Filled while the kit builds; nothing about the building changes.
+        public class KitSpots
+        {
+            public List<WinSpot> windows = new List<WinSpot>();
+            public List<double[]> chimneys = new List<double[]>();        // x, z, top of the stack, width
+            public List<RoofSpot> roofs = new List<RoofSpot>();
+            public List<WallSpot> walls = new List<WallSpot>();           // plain walls standing on the ground (sides, backs)
+        }
+        /// A window or door: a, b its bottom corners (left, right as seen from outside), o the wall's outward normal.
+        public class WinSpot { public V2 a, b, o; public double y0, y1, storeyY; public char k; public bool sill, front; public int atlas, row; }
+        public class RoofSpot { public V2 c, f; public double hl, hw, y; }     // a flat roof: centre, long axis, half sizes, height
+        public class WallSpot { public V2 a, b, o; public double y0, y1; public bool front; }
+        static Dictionary<BuildingInfo, KitSpots> kitSpots = new Dictionary<BuildingInfo, KitSpots>();
+        /// G8.6a Pass 2: the kit's spots on a plot, or null (no kit, or the plain boxes).
+        public static KitSpots KitSpotsFor(BuildingInfo b) { KitSpots k; return UseBuildingKit && kitSpots.TryGetValue(b, out k) ? k : null; }
         /// How many of each type were built last time (for the log).
         public static Dictionary<string, int> KitCounts = new Dictionary<string, int>();
 
@@ -164,7 +181,7 @@ namespace LundunGreybox
         // ------------------------------------------------------------------ build
         static void BuildKit(GreyboxResult R)
         {
-            kitPlans.Clear(); KitCounts.Clear();
+            kitPlans.Clear(); KitCounts.Clear(); kitSpots.Clear();
             Dictionary<string, MeshData> chunks = new Dictionary<string, MeshData>();
             int pubs = 0;
             foreach (BuildingInfo b in R.buildings)
@@ -176,6 +193,7 @@ namespace LundunGreybox
                 if (b == lagosBld && LagosKit(chunks, ck, p, b)) { int lc; KitCounts.TryGetValue("Parade", out lc); KitCounts["Parade"] = lc + 1; continue; }   // S3
                 Kit k = new Kit { A = ChunkMesh(chunks, KitMatA + ck, KitMatA), B = ChunkMesh(chunks, KitMatB + ck, KitMatB), p = p, rnd = kr, h = b.h };
                 k.rv = new Random(VarietySeed(b)); k.shade = k.rv.Next(2);        // G8.6a
+                k.spots = new KitSpots(); kitSpots[b] = k.spots;                  // G8.6a Pass 2
                 switch (p.type)
                 {
                     case KitType.Terrace: k.Terrace(); break;
@@ -219,6 +237,7 @@ namespace LundunGreybox
         {
             public MeshData A, B; public KitPlan p; public Random rnd; public double h;
             public Random rv; public int shade;          // G8.6a: variety stream (null = no per-window variety) and the building's shade
+            public KitSpots spots;                         // G8.6a Pass 2: where the props may go (null = don't record)
             readonly Dictionary<string, int> lastStart = new Dictionary<string, int>();   // G8.6a: the unit each wall's last storey started on
             readonly Dictionary<string, int[]> lastCols = new Dictionary<string, int[]>(); // G8.6a: and the window (unit·cols + column) it showed at each column
             readonly Dictionary<string, int[]> lastCols2 = new Dictionary<string, int[]>(); // …and the storey before that
@@ -338,6 +357,7 @@ namespace LundunGreybox
                         double t0 = whole ? 0 : ri.cuts[dc], t1 = whole ? uw : ri.cuts[dc + 1];
                         double c0 = whole ? 0 : ri.cuts[c], c1 = whole ? uw : ri.cuts[c + 1];
                         double u0 = du * uw + t0, u1 = du * uw + t1, f0 = j * uw + c0, f1 = j * uw + c1;
+                        if (spots != null) Spot(ri, du, t0, t1, f0, f1, total, a, b, o, y0, y1, mirror);      // G8.6a Pass 2
                         // advance the pointer
                         if (whole) { cu = NextInShade(ri, cu); cc = 0; }
                         else if (++cc >= ri.cols) { cu = NextInShade(ri, cu); cc = 0; }
@@ -357,6 +377,22 @@ namespace LundunGreybox
                         FaceRaw(atlas, row, a + (b - a) * (1 - f1), a + (b - a) * (1 - f0), o, y0, y1, r[1], -(r[1] - r[0]), 0, 1);
                 }
                 return true;
+            }
+
+            /// G8.6a Pass 2: note the windows and doors of one drawn column (texture t0..t1 of unit du, at f0..f1 of the wall).
+            void Spot(KitArt.RowInfo ri, int du, double t0, double t1, double f0, double f1, double total, V2 a, V2 b, V2 o, double y0, double y1, bool mirror)
+            {
+                if (ri.open == null) return;
+                double fh = KitArt.FloorH(ri.atlas, ri.row), sc = (f1 - f0) / Math.Max(1e-6, t1 - t0), ys = (y1 - y0) / fh;
+                foreach (KitArt.Opening op in ri.open[du])
+                {
+                    double cx = (op.x0 + op.x1) / 2;
+                    if (cx < t0 || cx >= t1) continue;
+                    double l = (f0 + (op.x0 - t0) * sc) / total, r = (f0 + (op.x1 - t0) * sc) / total;
+                    if (mirror) { double q = 1 - r; r = 1 - l; l = q; }
+                    spots.windows.Add(new WinSpot { a = a + (b - a) * l, b = a + (b - a) * r, o = o, y0 = y0 + op.y0 * ys, y1 = y0 + op.y1 * ys, storeyY = y0,
+                        k = op.k, sill = op.sill, front = V2.Dot(o, p.n) > 0.7, atlas = ri.atlas, row = ri.row });
+                }
             }
 
             /// G8.6a: the unit after u, staying inside the building's shade (wraps round to the shade's first unit).
@@ -388,6 +424,7 @@ namespace LundunGreybox
             void Plain(int atlas, int row, V2 a, V2 b, V2 o, double y0, double y1, double uStart = 0)
             {
                 double fh = KitArt.FloorH(atlas, row), L = V2.Dist(a, b);
+                if (spots != null && y0 < 0.3 && y1 - y0 > 4 && L > 3) spots.walls.Add(new WallSpot { a = a, b = b, o = o, y0 = y0, y1 = y1, front = V2.Dot(o, p.n) > 0.7 });   // G8.6a Pass 2
                 for (double y = y0; y < y1 - 0.01; y += fh)
                 {
                     double top = Math.Min(y1, y + fh);
@@ -429,6 +466,7 @@ namespace LundunGreybox
             {
                 int row = atlas == 0 ? KitArt.A_RoofFlat : KitArt.B_RoofFlat;
                 V2 a = P(s0, d0), b = P(s1, d0), c = P(s1, d1), d = P(s0, d1);
+                if (spots != null) spots.roofs.Add(new RoofSpot { c = P((s0 + s1) / 2, (d0 + d1) / 2), f = p.r, hl = Math.Abs(s1 - s0) / 2, hw = Math.Abs(d1 - d0) / 2, y = y });   // G8.6a Pass 2
                 double u0 = s0 / Tex, u1 = s1 / Tex;
                 M(atlas).Quad(new P3(a, y, u0, KitArt.V(row, 0)), new P3(b, y, u1, KitArt.V(row, 0)), new P3(c, y, u1, KitArt.V(row, 1)), new P3(d, y, u0, KitArt.V(row, 1)), 0, 1, 0);
             }
@@ -488,6 +526,7 @@ namespace LundunGreybox
             void Chimney(int atlas, int row, double s, double d, double yBase, double hgt, double wid = 0.9, double dep = 0.65)
             {
                 LBox(atlas, s - wid / 2, s + wid / 2, d - dep / 2, d + dep / 2, yBase, yBase + hgt, row, 0, KitArt.S_Bitumen);
+                if (spots != null) { V2 cp = P(s, d); spots.chimneys.Add(new[] { cp.x, cp.z, yBase + hgt, wid }); }     // G8.6a Pass 2
                 int pots = 2 + Pick(3);
                 for (int i = 0; i < pots; i++)
                 {

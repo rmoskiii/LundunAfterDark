@@ -17,7 +17,7 @@ public static class LundunBuildingKitBuilder
     const string Dir = "Assets/World/Generated/BuildingKit";
     const string MatDir = "Assets/World/Materials";
     const string PrefKey = "Lundun.BuildingKit";
-    const int ArtVersion = 7;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board, 7 = G8.6a depth, normal maps, window columns, two shades. Bump when the painting code changes, so the atlases are redrawn
+    const int ArtVersion = 8;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board, 7 = G8.6a depth, normal maps, window columns, two shades, 8 = G8.6a Pass 2 wall wear. Bump when the painting code changes, so the atlases are redrawn
 
     static LundunBuildingKitBuilder() { Generator.UseBuildingKit = EditorPrefs.GetBool(PrefKey, true); }
 
