@@ -237,3 +237,26 @@ Radio/Feed/StandDown/STANDDOWN_2,DISPATCH,"Suspect lost. All units, stand down."
 Radio/Feed/StandDown/STANDDOWN_3,DISPATCH,Pursuit terminated. Resume normal duties.,"dispatcher, calm",,
 Radio/Feed/Closers/Over,DISPATCH,Over.,"dispatcher, end of message",Pursuit under way in Peckham.,
 Radio/Feed/Closers/Received,DISPATCH,Received.,"dispatcher, end of message",Pursuit under way in Peckham.,
+Radio/Feed/Crime/SHOTS_1,DISPATCH,Reports of shots fired in,"dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/SHOTS_2,DISPATCH,"Gunshots heard, members of the public calling in from","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/ASSAULT_1,DISPATCH,Assault on a member of the public in,"dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/ASSAULT_2,DISPATCH,Suspect attacking pedestrians in,"dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/PEDDOWN_1,DISPATCH,"Casualty down, ambulance requested, suspect making off in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/PEDDOWN_2,DISPATCH,"Pedestrian seriously injured, suspect on the run in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/HITRUN_1,DISPATCH,"Hit and run, vehicle failed to stop in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/HITRUN_2,DISPATCH,"Pedestrian struck, driver making off in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/OFFASSAULT_1,DISPATCH,"Officer assaulted, urgent assistance required in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/OFFASSAULT_2,DISPATCH,"Officer under attack, all available units to","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/OFFDOWN_1,DISPATCH,"Officer down, I repeat, officer down in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/OFFDOWN_2,DISPATCH,"Colleague down, all units converge on","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/POLCAR_1,DISPATCH,"Police vehicle destroyed, crew requesting assistance in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/POLCAR_2,DISPATCH,"Marked unit taken out, suspect still active in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/SHOPLIFT_1,DISPATCH,Shoplifter made off from a store in,"dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/SHOPLIFT_2,DISPATCH,"Theft from a shop, suspect last seen in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/TRESPASS_1,DISPATCH,"Intruder inside the palace railings, units to","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/TRESPASS_2,DISPATCH,"Security breach at the Royal Quarter, suspect in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/CARTHEFT_1,DISPATCH,"Vehicle stolen, suspect driving off in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Crime/CARTHEFT_2,DISPATCH,Theft of a motor vehicle in progress in,"dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Pursuit/LEVEL_1,DISPATCH,"Suspect still at large, upgrading the response in","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Pursuit/LEVEL_2,DISPATCH,"Escalating, further units requested to","dispatcher, urgent; the district follows",All units.,Peckham.
+Radio/Feed/Pursuit/LEVEL_3,DISPATCH,"Situation worsening, all available units to","dispatcher, urgent; the district follows",All units.,Peckham.

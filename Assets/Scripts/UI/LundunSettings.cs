@@ -172,6 +172,7 @@ public partial class LundunSettings : MonoBehaviour
     void SetPopUp(int i) { LundunCctvClips.PopUpOn = i == 0; RefreshButtons(); }    // G8.1a
     void SetVoices(int i) { LundunBarks.Setting = (LundunBarks.Show)i; RefreshButtons(); }   // G8.2b
     void SetRadio(int i) { LundunRadio.Setting = (RadioSetting)i; RefreshButtons(); }  // G8.2a: ON / STREAMER-SAFE / OFF
+    void SetScanner(int i) { LundunPoliceFeed.ScannerOn = i == 0; RefreshButtons(); }  // G8.2c: police dispatches on foot / radio off
 
     private RectTransform footageButton;                                            // G8.1b: LAST FOOTAGE
 
@@ -325,7 +326,7 @@ public partial class LundunSettings : MonoBehaviour
         Image dim = menu.AddComponent<Image>(); dim.color = new Color(0f, 0.01f, 0.03f, 0.72f);       // blocks touches to the game
 
         panel = Rect("Panel", mr);
-        panel.sizeDelta = new Vector2(1000f, 1216f + 88f + (LundunClips.CanClip ? 138f : 0f));   // G8.2b: + VOICES   // v50: room for CAMERA and the guide; G8.1a: + INCIDENT POP-UP; G8.2a: + RADIO; G8.1c: + CLIPS and its note
+        panel.sizeDelta = new Vector2(1000f, 1216f + 88f + 88f + (LundunClips.CanClip ? 138f : 0f));   // G8.2c: + POLICE SCANNER   // G8.2b: + VOICES   // v50: room for CAMERA and the guide; G8.1a: + INCIDENT POP-UP; G8.2a: + RADIO; G8.1c: + CLIPS and its note
         Image pi = panel.gameObject.AddComponent<Image>();
         pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
 
@@ -394,6 +395,7 @@ public partial class LundunSettings : MonoBehaviour
         Row(dt, "INCIDENT POP-UP", "popup", new[] { "ON", "OFF" }, SetPopUp, ref y);                       // G8.1a: only the pop-up; the pause menu keeps FOOTAGE and SHARE
         Row(dt, "RADIO", "radio", new[] { "ON", "STREAMER-SAFE", "OFF" }, SetRadio, ref y);                 // G8.2a: STREAMER-SAFE plays only the approved list
         foreach (Image rdi in groups["radio"]) { TextMeshProUGUI rdt = rdi.GetComponentInChildren<TextMeshProUGUI>(); if (rdt != null) { rdt.fontSize = 20f; rdt.characterSpacing = 1f; } }
+        Row(dt, "POLICE SCANNER", "scanner", new[] { "ON", "OFF" }, SetScanner, ref y);                     // G8.2c: OFF = only through the car radio
         Row(dt, "VOICES", "voices", new[] { "VOICE + TEXT", "VOICE ONLY", "OFF" }, SetVoices, ref y);         // G8.2b: people's lines
         foreach (Image vi in groups["voices"]) { TextMeshProUGUI vt = vi.GetComponentInChildren<TextMeshProUGUI>(); if (vt != null) { vt.fontSize = 20f; vt.characterSpacing = 1f; } }
         if (LundunClips.CanClip)                                                                             // G8.1c: iPhone (and the Editor, simulated)
@@ -600,6 +602,7 @@ public partial class LundunSettings : MonoBehaviour
         Mark("popup", LundunCctvClips.PopUpOn ? 0 : 1);                             // G8.1a
         Mark("radio", (int)LundunRadio.Setting);                                    // G8.2a
         Mark("voices", (int)LundunBarks.Setting);                                   // G8.2b
+        Mark("scanner", LundunPoliceFeed.ScannerOn ? 0 : 1);                        // G8.2c
         Mark("clips", LundunClips.ShownOn ? 0 : 1);                                  // G8.1c
         if (lookValue != null) lookValue.text = lookSpeed.ToString("0.0") + "×";
         if (aimValue != null) aimValue.text = Mathf.RoundToInt(aimSpeed * 100f) + "%";

@@ -210,6 +210,10 @@ public class LundunRadio : MonoBehaviour
     /// The feed sets this every frame (1 = full level, 0.2 = ducked under a dispatch).
     public float DuckLevel { get { return duck; } set { duck = Mathf.Clamp01(value); } }
     public bool CanPlay { get { return canPlay; } }
+    /// G8.2c: the police scanner can be heard (in or out of a car): everything in RadioCanPlay except the car, the RADIO
+    /// setting and the station, plus Settings → POLICE SCANNER.
+    public bool ScannerCanPlay { get { return scannerCanPlay; } }
+    bool scannerCanPlay, lastScanner;
     public bool Paused { get { return AudioListener.pause; } }
     public RadioCatalog Catalog { get { return catalog; } }
     public int Mode { get { return mode; } }
@@ -268,7 +272,7 @@ public class LundunRadio : MonoBehaviour
             if (vehicles != null) break;
         }
         mode = LundunGame.IsStory ? 1 : 0;
-        wastedOrBusted = false; wbLockSeen = false; wasInCar = false; lastCanPlay = false; canPlay = false;
+        wastedOrBusted = false; wbLockSeen = false; wasInCar = false; lastCanPlay = false; canPlay = false; scannerCanPlay = false; lastScanner = false;
         RebuildOrders();
         if (feed != null) feed.Bind();
         Log("bound to scene \"" + s.name + "\" (" + (mode == 1 ? "Story" : "Free Roam") + "), stations " + AvailableList());
@@ -278,7 +282,7 @@ public class LundunRadio : MonoBehaviour
     {
         StopStation(reason, true);
         if (feed != null) { feed.LoseEligibility(reason); feed.Unbind(); }
-        bound = false; vehicles = null; boundScene = default(Scene); canPlay = false; lastCanPlay = false;
+        bound = false; vehicles = null; boundScene = default(Scene); canPlay = false; lastCanPlay = false; scannerCanPlay = false; lastScanner = false;
         LundunOccupancy.Forget();
         Log("idle (" + reason + "), no scene references held");
     }
@@ -346,21 +350,26 @@ public class LundunRadio : MonoBehaviour
         e.sessionActive = NativeState() == SessionActive;
         string w;
         canPlay = e.Evaluate(out w);
+        bool scanner = bound && LundunPoliceFeed.ScannerOn && !e.locked && !e.wastedOrBusted && !e.cctv && !e.missionCard && !e.startMenu && e.foreground && e.sessionActive;
+        scannerCanPlay = scanner || canPlay;
         why = canPlay ? "" : (w == "not in a car or van" && carWhy != "" ? w + " (" + carWhy + ")" : w);
 
         if (lastCanPlay && !canPlay)
         {
             Log("can't play: " + why);
             StopStation(why, false);
-            if (feed != null) feed.LoseEligibility(why);
+            if (feed != null) { if (scannerCanPlay) feed.RadioOnlyLost(why); else feed.LoseEligibility(why); }   // G8.2c
         }
+        else if (lastScanner && !scannerCanPlay && feed != null) feed.LoseEligibility("scanner can't be heard");          // G8.2c (on foot)
         else if (canPlay && (!lastCanPlay || forceRetune))
         {
             TuneIn();
-            if (feed != null && !lastCanPlay) feed.AudibleAgain();
+            if (feed != null && !lastCanPlay && !lastScanner) feed.AudibleAgain();
         }
+        if (feed != null && scannerCanPlay && !lastScanner && !canPlay) feed.AudibleAgain();        // G8.2c: heard again on foot
         forceRetune = false;
         lastCanPlay = canPlay;
+        lastScanner = scannerCanPlay;
     }
 
     void Update()

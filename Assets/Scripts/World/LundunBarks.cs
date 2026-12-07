@@ -281,7 +281,7 @@ public class LundunBarks : MonoBehaviour
             v.transform.SetParent(who.transform, false);
             v.transform.localPosition = Vector3.up * 1.6f;
             AudioSource a = v.AddComponent<AudioSource>();
-            a.clip = clip; a.spatialBlend = 1f; a.rolloffMode = AudioRolloffMode.Linear; a.minDistance = 3f; a.maxDistance = hear + 5f;
+            a.clip = clip; a.spatialBlend = 1f; a.rolloffMode = AudioRolloffMode.Linear; a.minDistance = 6f; a.maxDistance = hear + 10f;   // G8.2c: full volume out to 6 m, carries further
             a.pitch = 0.95f + (Hash(key.ToString()) % 100) / 1000f;              // ±5%, the same for this person
             a.volume = 1f; a.priority = 96; a.dopplerLevel = 0f;
             a.Play();

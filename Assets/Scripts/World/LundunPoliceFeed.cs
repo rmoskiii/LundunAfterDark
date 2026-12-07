@@ -2,6 +2,11 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
+/// G8.2c: while James is wanted the scanner is heard everywhere (on foot, in a car with the radio off, over a station),
+/// names the crime that started it (Feed/Crime/<CRIME>_n, falling back to the generic pursuit lines), reports again for a
+/// serious new crime or a higher wanted level, and opens 2–3 s after the first star. City dispatches stay car-radio only.
+/// POLICE SCANNER in Settings switches the scanner off (the city chatter still follows the radio).
+///
 /// G8.2a: the LIVE POLICE FEED. Scanner-style dispatches that break into whichever station is tuned (the station fades to
 /// 20% underneath and keeps playing; the player is never switched station). It reads only the live wanted level, whether
 /// an armed police car and a police helicopter are really out, and James's district. It creates no records and never
@@ -21,6 +26,16 @@ public class LundunPoliceFeed : MonoBehaviour
     [SerializeField] private float duckLevel = 0.2f;            // −14 dB; changed only with approval after the iPhone test
     [SerializeField] private float scannerLevel = 0.9f;
     [SerializeField] private string state;
+
+    public const string ScannerKey = "LundunScanner";             // G8.2c: Settings → POLICE SCANNER (1 on, 0 off)
+    public static bool ScannerOn
+    {
+        get { return PlayerPrefs.GetInt(ScannerKey, 1) == 1; }
+        set { PlayerPrefs.SetInt(ScannerKey, value ? 1 : 0); PlayerPrefs.Save(); }
+    }
+
+    // G8.2c: the latest crime (most serious within a few seconds), from CrimeSystem.Reported
+    CrimeType lastCrime; float lastCrimeAt = -999f; int crimeSerial; bool subscribed;
 
     static readonly DispatchComposer[] composers = { new DispatchComposer(1), new DispatchComposer(2) };   // per mode, in memory
     public static void ResetStatics() { composers[0] = new DispatchComposer(1); composers[1] = new DispatchComposer(2); }
@@ -55,16 +70,29 @@ public class LundunPoliceFeed : MonoBehaviour
     public void Bind()
     {
         bound = true; handset = null; warnedUnknown = false; lastCall = -2; vehicles = FindAnyObjectByType<VehicleSystem>();
+        if (!subscribed) { CrimeSystem.Reported += OnCrime; subscribed = true; }
+        lastCrimeAt = -999f;
         brain.Reset(Time.realtimeSinceStartup);
         LundunRadio.Log("feed bound (" + Composer.Describe() + ")");
     }
 
-    public void Unbind() { Stop("unbound", false); bound = false; handset = null; vehicles = null; }
+    public void Unbind() { Stop("unbound", false); bound = false; handset = null; vehicles = null; if (subscribed) { CrimeSystem.Reported -= OnCrime; subscribed = false; } }
+    void OnDestroy() { if (subscribed) { CrimeSystem.Reported -= OnCrime; subscribed = false; } }
+
+    /// G8.2c: remember the crime (a more serious one within 3 s wins), so the dispatch can name it.
+    void OnCrime(CrimeType type, Vector3 position)
+    {
+        float now = Time.realtimeSinceStartup;
+        if (now - lastCrimeAt < 3f && FeedCrimes.Rank(type) < FeedCrimes.Rank(lastCrime)) return;
+        lastCrime = type; lastCrimeAt = now; crimeSerial++;
+    }
 
     DispatchComposer Composer { get { return composers[radio != null ? Mathf.Clamp(radio.Mode, 0, 1) : 0]; } }
 
     // ------------------------------------------------------------------ from the radio
     public void LoseEligibility(string why) { if (brain != null) brain.LostEligibility(Time.realtimeSinceStartup, why); }
+    /// G8.2c: the car radio stopped but the scanner can still be heard: only a city dispatch is cut.
+    public void RadioOnlyLost(string why) { if (brain != null) brain.RadioLost(Time.realtimeSinceStartup, why); }
     public void AudibleAgain() { if (brain != null && bound) brain.AudibleAgain(Time.realtimeSinceStartup); }
     public void Unpaused(float pausedFor) { if (brain != null) brain.Unpaused(Time.realtimeSinceStartup, pausedFor); }
 
@@ -78,7 +106,9 @@ public class LundunPoliceFeed : MonoBehaviour
             FeedWorld w = new FeedWorld();
             w.stars = WantedSystem.Instance != null ? WantedSystem.Instance.Stars : 0;
             w.armed = armed && w.stars > 0; w.air = air && w.stars > 0;
-            w.canPlay = radio.CanPlay; w.paused = AudioListener.pause;
+            w.canPlay = radio.ScannerCanPlay; w.radio = radio.CanPlay; w.paused = AudioListener.pause;
+            bool fresh = now - lastCrimeAt < 12f;
+            w.crime = fresh ? FeedCrimes.Prefix(lastCrime) : null; w.crimeSerious = fresh && FeedCrimes.Serious(lastCrime); w.crimeSerial = crimeSerial;
             w.call = CallState();
             if (w.call != lastCall)                                         // development log: the exact frame the phone state changes
             {
@@ -202,7 +232,7 @@ public class LundunPoliceFeed : MonoBehaviour
         duckTarget = duckLevel; duckRate = (1f - duckLevel) / 0.3f;      // down over about 0.3 s
         scanner.Stop(); scanner.clip = Squelch; scanner.loop = false; scanner.Play();
         stage = 0; stageUntil = 0f;
-        LundunRadio.Log("feed: " + e.kind + (e.escalation != null ? " (" + e.escalation + ")" : "") + (e.audibleAgain ? " [audible again]" : "") + ": \"" + plan.text + "\"" + (plan.placeholder ? " (PLACEHOLDER)" : ""));
+        LundunRadio.Log("feed: " + e.kind + (e.escalation != null ? " (" + e.escalation + ")" : "") + (e.crime != null ? " [" + e.crime + "]" : "") + (e.levelUp ? " [level up]" : "") + (e.audibleAgain ? " [audible again]" : "") + ": \"" + plan.text + "\"" + (plan.placeholder ? " (PLACEHOLDER)" : ""));
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         if (plan.placeholder && radio != null) radio.ShowCaption("SCANNER (PLACEHOLDER): " + plan.text, 2.5f + plan.text.Length * 0.05f);
 #endif
@@ -306,10 +336,53 @@ public enum DispatchKind { Opening = 1, Escalation = 2, Update = 3, StandDown = 
 public sealed class DispatchEvent
 {
     public DispatchKind kind; public string escalation; public float due, notBefore; public bool audibleAgain; public int serial;
-    public override string ToString() { return kind + (escalation != null ? "(" + escalation + ")" : "") + "#" + serial; }
+    public string crime; public bool levelUp;                       // G8.2c: the crime to name (clip prefix), a higher wanted level
+    public override string ToString() { return kind + (escalation != null ? "(" + escalation + ")" : "") + (crime != null ? "[" + crime + "]" : "") + (levelUp ? "[level]" : "") + "#" + serial; }
 }
 
-public struct FeedWorld { public int stars; public bool armed, air, canPlay, paused; public int call; }
+/// canPlay: the scanner can be heard (G8.2c: in or out of a car); radio: the car radio is playing (city dispatches need it).
+public struct FeedWorld { public int stars; public bool armed, air, canPlay, paused, radio; public int call; public string crime; public bool crimeSerious; public int crimeSerial; }
+
+/// G8.2c: crimes → the dispatch clips that name them (Feed/Crime/<PREFIX>n), and how serious each is.
+public static class FeedCrimes
+{
+    public static string Prefix(CrimeType t)
+    {
+        switch (t)
+        {
+            case CrimeType.Gunfire: return "SHOTS_";
+            case CrimeType.AssaultPedestrian: return "ASSAULT_";
+            case CrimeType.KillPedestrian: return "PEDDOWN_";
+            case CrimeType.HitAndRun: return "HITRUN_";
+            case CrimeType.AssaultOfficer: return "OFFASSAULT_";
+            case CrimeType.KillOfficer: return "OFFDOWN_";
+            case CrimeType.DestroyPoliceCar: return "POLCAR_";
+            case CrimeType.Shoplifting: return "SHOPLIFT_";
+            case CrimeType.Trespass: return "TRESPASS_";
+            case CrimeType.CarTheft: return "CARTHEFT_";
+            default: return null;
+        }
+    }
+    /// Higher = more serious.
+    public static int Rank(CrimeType t)
+    {
+        switch (t)
+        {
+            case CrimeType.KillOfficer: return 9;
+            case CrimeType.DestroyPoliceCar: return 8;
+            case CrimeType.KillPedestrian: return 7;
+            case CrimeType.AssaultOfficer: return 6;
+            case CrimeType.Gunfire: return 5;
+            case CrimeType.HitAndRun: return 4;
+            case CrimeType.AssaultPedestrian: return 3;
+            case CrimeType.CarTheft: return 2;
+            case CrimeType.Trespass: return 1;
+            default: return 0;
+        }
+    }
+    /// A new crime this serious during a pursuit gets its own report.
+    public static bool Serious(CrimeType t) { return Rank(t) >= 6; }
+}
 
 public interface IFeedOutput { bool Start(DispatchEvent e); void Cut(string reason, bool squelch); void Log(string s); }
 
@@ -317,7 +390,7 @@ public interface IFeedOutput { bool Start(DispatchEvent e); void Cut(string reas
 public sealed class FeedBrain
 {
     public const float Gap = 20f, Breath = 2f, Expiry = 8f, LeadIn = 0.5f, Beat = 2.5f, PauseStale = 10f;
-    public const float OpenMin = 5f, OpenMax = 10f, UpdateMin = 45f, UpdateMax = 90f, CityMin = 180f, CityMax = 360f;
+    public const float OpenMin = 2f, OpenMax = 3f, UpdateMin = 45f, UpdateMax = 90f, CityMin = 180f, CityMax = 360f;
 
     readonly IFeedOutput output;
     readonly RadioRandom rnd;
@@ -327,6 +400,7 @@ public sealed class FeedBrain
     float openingAt = -1f, nextUpdate = -1f, audibleAgainAt = -1f;
     float cityListen, cityNeed;
     int serial;
+    int seenCrime, lastStars; string openingCrime;                   // G8.2c
 
     public FeedBrain(IFeedOutput output, ulong seed) { this.output = output; rnd = new RadioRandom(seed); cityNeed = R(CityMin, CityMax); }
 
@@ -350,6 +424,7 @@ public sealed class FeedBrain
     public void Tick(float now, float listenDt, FeedWorld w)
     {
         bool canStart = w.canPlay && !w.paused && w.call == 0;
+        bool canCity = canStart && w.radio;                                 // G8.2c: city chatter only on the car radio
 
         // a call ringing during a dispatch's lead-in (squelch, before any words) cancels it silently
         if (playing != null && w.call != 0 && now - playingSince < LeadIn)
@@ -365,6 +440,7 @@ public sealed class FeedBrain
         {
             inPursuit = true; openingDone = false; armedSaid = airSaid = false;
             openingAt = now + R(OpenMin, OpenMax); nextUpdate = -1f;
+            seenCrime = w.crimeSerial; lastStars = w.stars; openingCrime = null;
         }
         else if (w.stars == 0 && inPursuit)
         {
@@ -373,19 +449,27 @@ public sealed class FeedBrain
         }
         if (inPursuit)
         {
-            if (openingAt > 0f && now >= openingAt) { openingAt = -1f; Due(now, DispatchKind.Opening, null, false, canStart); }
+            if (openingAt > 0f && now >= openingAt) { openingAt = -1f; openingCrime = w.crime; seenCrime = w.crimeSerial; lastStars = w.stars; Due(now, DispatchKind.Opening, null, false, canStart, w.crime); }
             if (openingAt < 0f)
             {
                 if (w.armed && !armedSaid) { armedSaid = true; Due(now, DispatchKind.Escalation, "armed", false, canStart); }
                 if (w.air && !airSaid) { airSaid = true; Due(now, DispatchKind.Escalation, "air", false, canStart); }
+                // G8.2c: a serious new crime, or a higher wanted level, gets reported (updates keep their 20 s gap)
+                if (w.crimeSerial != seenCrime)
+                {
+                    seenCrime = w.crimeSerial;
+                    if (w.crimeSerious && w.crime != null) { Due(now, DispatchKind.Update, null, false, canStart, w.crime); nextUpdate = now + R(UpdateMin, UpdateMax); }
+                }
+                if (w.stars > lastStars) { Due(now, DispatchKind.Update, null, false, canStart, null, true); nextUpdate = now + R(UpdateMin, UpdateMax); }
+                lastStars = w.stars;
                 if (nextUpdate < 0f) nextUpdate = now + R(UpdateMin, UpdateMax);
                 else if (now >= nextUpdate) { nextUpdate = now + R(UpdateMin, UpdateMax); Due(now, DispatchKind.Update, null, false, canStart); }
             }
         }
 
         // city dispatches: one every 3–6 minutes of listening (half as often during a pursuit)
-        if (canStart) cityListen += listenDt * (inPursuit ? 0.5f : 1f);
-        if (cityListen >= cityNeed) { cityListen = 0f; cityNeed = R(CityMin, CityMax); Due(now, DispatchKind.City, null, false, canStart); }
+        if (canCity) cityListen += listenDt * (inPursuit ? 0.5f : 1f);
+        if (cityListen >= cityNeed) { cityListen = 0f; cityNeed = R(CityMin, CityMax); Due(now, DispatchKind.City, null, false, canCity); }
 
         // audible again mid-pursuit: one current line after a short beat, never a backlog
         if (audibleAgainAt > 0f && now >= audibleAgainAt)
@@ -395,12 +479,12 @@ public sealed class FeedBrain
             if (inPursuit && openingAt > 0f) openingAt = -1f;
         }
 
-        TryPending(now, w, canStart);
+        TryPending(now, w, pending != null && pending.kind == DispatchKind.City ? canCity : canStart);
     }
 
-    void Due(float now, DispatchKind kind, string esc, bool again, bool canStart)
+    void Due(float now, DispatchKind kind, string esc, bool again, bool canStart, string crime = null, bool levelUp = false)
     {
-        DispatchEvent e = new DispatchEvent { kind = kind, escalation = esc, due = now, notBefore = now, audibleAgain = again, serial = ++serial };
+        DispatchEvent e = new DispatchEvent { kind = kind, escalation = esc, due = now, notBefore = now, audibleAgain = again, serial = ++serial, crime = crime, levelUp = levelUp };
         if (!canStart) { output.Log("discarded " + e + " (radio inaudible, paused or a call): not queued"); return; }
         if (playing != null)
         {
@@ -484,6 +568,13 @@ public sealed class FeedBrain
 
     public void AudibleAgain(float now) { if (inPursuit) audibleAgainAt = now + Beat; }
 
+    /// G8.2c: the car radio went quiet but the scanner is still heard: only city dispatches go.
+    public void RadioLost(float now, string why)
+    {
+        if (playing != null && playing.kind == DispatchKind.City) { output.Cut(why, false); output.Log("discarded " + playing + " (" + why + "; city lines are radio only)"); playing = null; lastEnd = now; }
+        if (pending != null && pending.kind == DispatchKind.City) { output.Log("discarded pending " + pending + " (" + why + ")"); pending = null; }
+    }
+
     public void Unpaused(float now, float pausedFor)
     {
         if (pausedFor <= PauseStale) return;
@@ -538,8 +629,13 @@ public sealed class DispatchComposer
                 foreach (string p in Paths(cat.In("Feed/Places")))
                     if (s.avoidDistrict == null || RadioCatalog.Norm(Name(p)) != RadioCatalog.Norm(s.avoidDistrict)) places.Add(p);   // never James's district during a mission
                 break;
-            case DispatchKind.Opening: bodyList = Paths(cat.In("Feed/Pursuit", "OPEN_")); place = cat.Named("Feed/Districts", s.district); break;
-            case DispatchKind.Update: bodyList = Paths(cat.In("Feed/Pursuit", "UPDATE_")); place = cat.Named("Feed/Districts", s.district); break;
+            case DispatchKind.Opening:
+            case DispatchKind.Update:
+                // G8.2c: name the crime if it's recorded, then a higher wanted level, then the generic pursuit lines
+                bodyList = e.crime != null ? Paths(cat.In("Feed/Crime", e.crime)) : new List<string>();
+                if (bodyList.Count == 0 && e.levelUp) bodyList = Paths(cat.In("Feed/Pursuit", "LEVEL_"));
+                if (bodyList.Count == 0) bodyList = Paths(cat.In("Feed/Pursuit", e.kind == DispatchKind.Opening ? "OPEN_" : "UPDATE_"));
+                place = cat.Named("Feed/Districts", s.district); break;
             case DispatchKind.Escalation: bodyList = Paths(cat.In("Feed/Escalation", e.escalation == "armed" ? "ARMED_" : "AIR_")); break;
             default: bodyList = Paths(cat.In("Feed/StandDown")); break;
         }
@@ -581,6 +677,18 @@ public sealed class DispatchComposer
     static readonly string[] UpdateBodies = { "suspect vehicle still mobile", "pursuit continuing", "units still in pursuit", "suspect still making off" };
     static readonly string[] StandDowns = { "All units, stand down, resume patrol", "Stand down, all units", "All units, resume normal patrol" };
     static readonly string[] Closers = { "over", "received" };
+    static string CrimeText(string prefix)
+    {
+        switch (prefix)
+        {
+            case "SHOTS_": return "reports of shots fired"; case "ASSAULT_": return "assault on a member of the public";
+            case "PEDDOWN_": return "casualty down, ambulance en route"; case "HITRUN_": return "hit and run, vehicle failed to stop";
+            case "OFFASSAULT_": return "officer assaulted, urgent assistance"; case "OFFDOWN_": return "officer down, all units";
+            case "POLCAR_": return "police vehicle destroyed"; case "SHOPLIFT_": return "shoplifter made off from a store";
+            case "TRESPASS_": return "intruder in the Royal Quarter"; case "CARTHEFT_": return "vehicle stolen, suspect making off";
+            default: return "incident in progress";
+        }
+    }
 
     /// Development only (RADIO ON, no recordings at all): the same structure as text, shown as a caption with a crackle.
     public DispatchPlan ComposePlaceholder(DispatchEvent e, Situation s, List<string> districts)
@@ -598,10 +706,10 @@ public sealed class DispatchComposer
                     place = ok[rnd.Range(ok.Count)];
                     text = opener + ", " + body + ", " + place; break;
                 case DispatchKind.Opening:
-                    body = OpenBodies[rnd.Range(OpenBodies.Length)]; place = string.IsNullOrEmpty(s.district) ? "Lundun" : s.district;
+                    body = e.crime != null ? CrimeText(e.crime) : OpenBodies[rnd.Range(OpenBodies.Length)]; place = string.IsNullOrEmpty(s.district) ? "Lundun" : s.district;
                     text = opener + ", " + body + ", " + place + " area"; break;
                 case DispatchKind.Update:
-                    body = UpdateBodies[rnd.Range(UpdateBodies.Length)]; place = string.IsNullOrEmpty(s.district) ? "Lundun" : s.district;
+                    body = e.crime != null ? CrimeText(e.crime) : e.levelUp ? "suspect still at large, upgrading the response" : UpdateBodies[rnd.Range(UpdateBodies.Length)]; place = string.IsNullOrEmpty(s.district) ? "Lundun" : s.district;
                     text = opener + ", " + body + ", " + place;
                     if (e.audibleAgain && s.armed) text += ". Armed response en route";
                     if (e.audibleAgain && s.air) text += ". Air support is up";
