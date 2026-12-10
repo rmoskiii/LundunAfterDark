@@ -190,7 +190,8 @@ public class LundunBarks : MonoBehaviour
 
     // ------------------------------------------------------------------ who sounds like what
     /// The voices that fit a person, from their model (the town's people are Ped_<look>_<n>). Women's models: Casual_1,
-    /// Casual_2, Casual_3, Suit_2. Anyone else unknown: a man's or a woman's voice by a coin toss that stays with them.
+    /// Casual_2, Suit_2. G8.5a: Casual_3 is a man (it had women's voices). Anyone else unknown: a man's or a woman's
+    /// voice by a coin toss that stays with them.
     public static string[] VoicesFor(GameObject who)
     {
         string n = who != null ? who.name : "";
@@ -200,7 +201,7 @@ public class LundunBarks : MonoBehaviour
         if (n.Contains("Casual_1")) return new[] { "F1" };
         if (n.Contains("Casual_2")) return new[] { "F1", "F2" };
         if (n.Contains("Suit_2")) return new[] { "F2" };
-        if (n.Contains("Casual_3")) return new[] { "F3", "F2" };
+        if (n.Contains("Casual_3")) return new[] { "M2", "M1" };                 // G8.5a: a man's model
         return (Hash(n) & 1) == 0 ? new[] { "M2", "M1" } : new[] { "F2", "F1" };
     }
 

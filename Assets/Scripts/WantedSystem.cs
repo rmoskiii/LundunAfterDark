@@ -105,9 +105,22 @@ public class WantedSystem : MonoBehaviour
     [SerializeField] private float[] searchRadius = { 60f, 80f, 110f, 140f, 180f };
     [Tooltip("Losing them goes this much faster once you're outside the search area")]
     [SerializeField] private float outsideSearchArea = 1.6f;
+    [Header("4★ and up (G8.5a)")]
+    [Tooltip("4★+: leaving the search area speeds losing them up by only this much (below 4★: outsideSearchArea)")]
+    [SerializeField] private float outsideSearchAreaHigh = 1.25f;
+    [Tooltip("5★: the search area is at least this big (metres)")]
+    [SerializeField] private float fiveStarSearchRadius = 250f;
 
     /// How big the search area is right now (metres).
-    public float SearchRadius => Stars <= 0 || searchRadius.Length == 0 ? 0f : searchRadius[Mathf.Clamp(Stars, 1, searchRadius.Length) - 1];
+    public float SearchRadius
+    {
+        get
+        {
+            if (Stars <= 0 || searchRadius.Length == 0) return 0f;
+            float r = searchRadius[Mathf.Clamp(Stars, 1, searchRadius.Length) - 1];
+            return Stars >= 5 ? Mathf.Max(r, fiveStarSearchRadius) : r;          // G8.5a
+        }
+    }
     /// James is inside the area police are searching.
     public bool InSearchArea
     {
@@ -388,7 +401,9 @@ public class WantedSystem : MonoBehaviour
         if (Stars == 0 || !escapeTimerRunning) return;
 
         timeSinceSeen += Time.deltaTime;
-        escapeClock += Time.deltaTime * (InSearchArea ? 1f : outsideSearchArea) * LundunCctv.EscapeFactor;   // V2e: slower on camera, faster in blind spots
+        float outside = Stars >= 4 ? Mathf.Min(outsideSearchArea, outsideSearchAreaHigh) : outsideSearchArea;   // G8.5a
+        escapeClock += Time.deltaTime * (InSearchArea ? 1f : outside) * LundunCctv.EscapeFactor;   // V2e: slower on camera, faster in blind spots
+        // (the helicopter seeing him calls ReportSighting every frame, which holds the clock at zero)
         if (escapeClock >= EscapeTime)
         {
             try { LostThem?.Invoke(); } catch (System.Exception e) { Debug.LogException(e); }   // G8.0: notify only

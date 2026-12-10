@@ -6,6 +6,8 @@ using UnityEngine;
 ///   3★  first genuinely dangerous level: armed response arrives, quicker and more coordinated
 ///   4★  armed units in numbers, sharper eyes, better aim (helicopter + roadblocks come in W3)
 ///   5★  sustained pursuit, the most accurate shooters
+/// G8.5a: 4★ = 6 cars (3 armed), 45 s to lose them; 5★ = 8 cars (5 armed), 75 s, and the helicopter's marksman.
+///   Half of new units at 4★+ come from AHEAD of you (cut-offs: PoliceDirector), never on camera or close.
 /// Police never magically reappear closer at 1–2★: new units come from far out, towards where they THINK you are.
 /// Lives on the WantedSystem object (added automatically). Every number can be tuned live in the Inspector.
 public class PoliceTiers : MonoBehaviour
@@ -108,14 +110,14 @@ public class PoliceTiers : MonoBehaviour
                        runSpeed = 6.4f, sightRange = 35f, sightCone = 140f, repath = 0.35f, giveUpAfter = 11f, officersPerCar = 2, taser = true,
                        hitChanceNear = 0.35f, hitChanceFar = 0.1f, damage = 5f, reactionTime = 1.2f, timeBetweenShots = 0.8f,
                        carSightRange = 42f, carSightCone = 140f, carThrottle = 0.9f, ram = true, escapeTime = 18f },
-            new Tier { cars = 4, armedCars = 2, responseTime = 2.5f, spawnGap = 3f, spawnNearest = 80f, spawnFarthest = 130f, recall = true,
+            new Tier { cars = 6, armedCars = 3, responseTime = 2.5f, spawnGap = 3f, spawnNearest = 80f, spawnFarthest = 130f, recall = true,
                        runSpeed = 7f, sightRange = 45f, sightCone = 160f, repath = 0.3f, giveUpAfter = 15f, officersPerCar = 2, taser = true,
                        hitChanceNear = 0.6f, hitChanceFar = 0.25f, damage = 7f, reactionTime = 0.9f, timeBetweenShots = 0.6f,
-                       carSightRange = 50f, carSightCone = 160f, carThrottle = 1f, ram = true, escapeTime = 30f },
-            new Tier { cars = 5, armedCars = 3, responseTime = 2f, spawnGap = 2.5f, spawnNearest = 70f, spawnFarthest = 120f, recall = true,
+                       carSightRange = 50f, carSightCone = 160f, carThrottle = 1f, ram = true, escapeTime = 45f },
+            new Tier { cars = 8, armedCars = 5, responseTime = 2f, spawnGap = 2.5f, spawnNearest = 70f, spawnFarthest = 120f, recall = true,
                        runSpeed = 7.3f, sightRange = 55f, sightCone = 180f, repath = 0.25f, giveUpAfter = 20f, officersPerCar = 2, taser = true,
                        hitChanceNear = 0.75f, hitChanceFar = 0.35f, damage = 8f, reactionTime = 0.6f, timeBetweenShots = 0.5f,
-                       carSightRange = 60f, carSightCone = 180f, carThrottle = 1f, ram = true, escapeTime = 45f },
+                       carSightRange = 60f, carSightCone = 180f, carThrottle = 1f, ram = true, escapeTime = 75f },
         };
     }
 

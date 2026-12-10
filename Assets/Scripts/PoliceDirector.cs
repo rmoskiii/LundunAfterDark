@@ -10,6 +10,9 @@ using UnityEngine.AI;
 ///     reported crime), never around where you really are — and never right next to you
 ///   • from 3★ some of them are armed response units
 ///   • only from 3★ are cars left far behind recalled and sent in again (low stars: lose them and they stay lost)
+///   • G8.5a, 4★ and up: half the new units are cut-offs, sent to a road AHEAD of where you're heading (10–15 s
+///     ahead at your speed), still never on camera and never closer than 60 m; and cars left more than 180 m
+///     behind are recalled (300 m below 4★)
 /// Prototype scene (no road network): falls back to the old fixed spawn points.
 public class PoliceDirector : MonoBehaviour
 {
@@ -22,6 +25,19 @@ public class PoliceDirector : MonoBehaviour
     [SerializeField] private float firstCarDelay = 1.5f;      // after you first get a star
     [SerializeField] private float spawnDelay = 2.5f;         // between further cars
     [SerializeField] private float recallDistance = 300f;     // further than this and unseen = sent in again
+
+    [Header("Cut-offs (G8.5a, 4★ and up)")]
+    [SerializeField] private int cutOffFromStars = 4;
+    [Tooltip("Share of new units sent ahead of you instead of behind")]
+    [Range(0f, 1f)] [SerializeField] private float cutOffShare = 0.5f;
+    [Tooltip("How far ahead: this many seconds at your current speed")]
+    [SerializeField] private Vector2 cutOffLead = new Vector2(10f, 15f);
+    [Tooltip("The point ahead is at least / at most this far from you")]
+    [SerializeField] private Vector2 cutOffAhead = new Vector2(70f, 220f);
+    [Tooltip("A cut-off never appears closer to you than this")]
+    [SerializeField] private float cutOffNotWithin = 60f;
+    [Tooltip("4★ and up: unseen cars further than this from both you and the search area are recalled")]
+    [SerializeField] private float recallDistanceHigh = 180f;
 
     [Header("Fallback: fixed spawn points (Prototype scene)")]
     [SerializeField] private Transform[] spawnPoints;
@@ -79,6 +95,10 @@ public class PoliceDirector : MonoBehaviour
     private float nextRecall;
     private int lastStars;
     private readonly System.Random rng = new System.Random();
+    // G8.5a: where James is heading (smoothed), for cut-offs
+    private Vector3 lastPlayerPos, playerVel;
+    private bool havePlayerPos;
+    private float cutOffDebt;
 
     void Update()
     {
@@ -93,7 +113,8 @@ public class PoliceDirector : MonoBehaviour
         lastStars = stars;
 
         Vector3 player = wanted.PlayerTarget.position;
-        if (stars > 0 && PoliceTiers.For(stars).recall && Time.time >= nextRecall) { nextRecall = Time.time + 2f; Recall(wanted.LastKnownPosition); }
+        TrackPlayer(player);
+        if (stars > 0 && PoliceTiers.For(stars).recall && Time.time >= nextRecall) { nextRecall = Time.time + 2f; Recall(wanted.LastKnownPosition, player, stars); }
 
         if (stars == 0) return;
         Helicopter(stars, wanted);
@@ -106,7 +127,13 @@ public class PoliceDirector : MonoBehaviour
         {
             // full up but short of armed response: the next car sent is armed (the oldest patrol stands down)
             if (!needAny && needArmed) StandDownOnePatrol(player);
-            if (Spawn(wanted.LastKnownPosition, player, tier, needArmed)) nextSpawnTime = Time.time + tier.spawnGap;
+            bool sent = false;
+            // G8.5a: 4★+, a share of units (half: every other one) go ahead of you, if you're on the move and they've
+            // had a fix on you lately; otherwise (or if there's no road ahead) the usual spot round the search area
+            float due = stars >= cutOffFromStars ? cutOffDebt + cutOffShare : 0f;
+            if (due >= 0.999f && wanted.SinceSeen < 10f && SpawnAhead(player, tier, needArmed)) { sent = true; cutOffDebt = due - 1f; }
+            if (!sent && Spawn(wanted.LastKnownPosition, player, tier, needArmed)) { sent = true; cutOffDebt = Mathf.Min(due, 1f); }
+            if (sent) nextSpawnTime = Time.time + tier.spawnGap;
             else nextSpawnTime = Time.time + 0.5f;     // no good spot this time; try again shortly
         }
     }
@@ -136,6 +163,33 @@ public class PoliceDirector : MonoBehaviour
     void OnStarsUp(int stars)
     {
         nextSpawnTime = Mathf.Min(nextSpawnTime, Time.time + PoliceTiers.For(stars).responseTime);
+    }
+
+    /// G8.5a: James's velocity on the ground, smoothed (teleports — a Tube ride, a respawn — reset it).
+    void TrackPlayer(Vector3 player)
+    {
+        float dt = Time.deltaTime;
+        if (!havePlayerPos || dt <= 0f) { lastPlayerPos = player; havePlayerPos = true; return; }
+        Vector3 v = (player - lastPlayerPos) / dt; v.y = 0f;
+        lastPlayerPos = player;
+        if (v.magnitude > 80f) { playerVel = Vector3.zero; return; }
+        playerVel = Vector3.Lerp(playerVel, v, 1f - Mathf.Exp(-2f * dt));
+    }
+
+    /// G8.5a: a cut-off: a road ahead of where James is heading, out of sight, the car facing back towards him.
+    bool SpawnAhead(Vector3 player, PoliceTiers.Tier tier, bool armed)
+    {
+        Vector3 v = playerVel; v.y = 0f;
+        if (v.magnitude < 2f) return false;                                   // standing about: nothing to cut off
+        float lead = Mathf.Lerp(cutOffLead.x, cutOffLead.y, (float)rng.NextDouble());
+        float ahead = Mathf.Clamp(v.magnitude * lead, cutOffAhead.x, cutOffAhead.y);
+        Vector3 at = player + v.normalized * ahead;
+        Vector3 pos; Quaternion rot;
+        if (!FindRoadSpot(at, player, 0f, 45f, cutOffNotWithin, player, out pos, out rot)) return false;
+        PoliceAI car = Instantiate(policeCarPrefab, pos, rot);
+        car.Armed = armed;
+        units.Add(car);
+        return true;
     }
 
     bool Spawn(Vector3 around, Vector3 player, PoliceTiers.Tier tier, bool armed)
@@ -168,22 +222,28 @@ public class PoliceDirector : MonoBehaviour
     /// A spot on a road around where the police think you are, that the camera can't see and not near you, facing that way.
     bool FindRoadSpot(Vector3 around, Vector3 player, PoliceTiers.Tier tier, out Vector3 pos, out Quaternion rot)
     {
+        float near = PoliceTiers.Instance != null ? tier.spawnNearest : spawnNearest;
+        float far = PoliceTiers.Instance != null ? tier.spawnFarthest : spawnFarthest;
+        return FindRoadSpot(around, player, near, far, near * 0.6f, around, out pos, out rot);
+    }
+
+    /// G8.5a: the same, with the ring, the keep-away distance from James and where the car should face spelled out.
+    bool FindRoadSpot(Vector3 around, Vector3 player, float near, float far, float notWithin, Vector3 faceTowards, out Vector3 pos, out Quaternion rot)
+    {
         pos = Vector3.zero; rot = Quaternion.identity;
         LundunNavigation nav = LundunNavigation.Instance;
         if (nav == null || nav.Graph == null) return false;
         Camera cam = Camera.main;
-        float near = PoliceTiers.Instance != null ? tier.spawnNearest : spawnNearest;
-        float far = PoliceTiers.Instance != null ? tier.spawnFarthest : spawnFarthest;
         for (int attempt = 0; attempt < 16; attempt++)
         {
             NavPoint p, dir; double halfWidth;
             if (!nav.Graph.RandomRoadPoint(new NavPoint(around.x, around.z), near, far, rng, out p, out dir, out halfWidth)) return false;
             Vector3 flat = new Vector3((float)p.x, 0f, (float)p.z);
             Vector3 me = player; me.y = 0f;
-            if (Vector3.Distance(flat, me) < near * 0.6f) continue;                                 // never pops up near you
+            if (Vector3.Distance(flat, me) < notWithin) continue;                                   // never pops up near you
             Vector3 along = new Vector3((float)dir.x, 0f, (float)dir.z);
-            Vector3 toward = around; toward.y = 0f;
-            if (Vector3.Dot(along, toward - flat) < 0f) along = -along;                              // drive towards the search area
+            Vector3 toward = faceTowards; toward.y = 0f;
+            if (Vector3.Dot(along, toward - flat) < 0f) along = -along;                              // drive towards the search area (cut-offs: towards you)
             Vector3 left = new Vector3(-along.z, 0f, along.x);
             Vector3 candidate = LundunGround.On(new Vector3((float)p.x, 1f, (float)p.z) + left * (float)(halfWidth * 0.5));       // UK: left lane (G7b: on the hills too)
             if (cam != null && CanCameraSee(cam, candidate)) continue;
@@ -224,14 +284,16 @@ public class PoliceDirector : MonoBehaviour
 
     /// 3★ and up: cars stuck far from the search area (and not visible, nobody out on foot) are removed;
     /// Update sends a new one in, around the search area (not around you).
-    void Recall(Vector3 searchArea)
+    void Recall(Vector3 searchArea, Vector3 player, int stars)
     {
         Camera cam = Camera.main;
+        float limit = stars >= cutOffFromStars ? Mathf.Min(recallDistance, recallDistanceHigh) : recallDistance;   // G8.5a
         for (int i = units.Count - 1; i >= 0; i--)
         {
             PoliceAI u = units[i];
             if (u == null || u.OfficersOut || u.CanSeeTarget) continue;
-            if (Vector3.Distance(u.transform.position, searchArea) < recallDistance) continue;
+            if (Vector3.Distance(u.transform.position, searchArea) < limit) continue;
+            if (stars >= cutOffFromStars && Vector3.Distance(u.transform.position, player) < limit) continue;   // still near you: keep it
             if (cam != null && CanCameraSee(cam, u.transform.position)) continue;
             units.RemoveAt(i);
             Destroy(u.gameObject);

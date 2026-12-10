@@ -9,6 +9,7 @@ using UnityEngine.UI;
 ///   • the crosshair turns red over a hostile
 /// Hostile = police officers chasing James, and anyone squaring up to him or pulling a gun (LundunAngryDriver).
 /// Ordinary pedestrians get only the slowdown: they're never tracked or magnetised (free aim).
+/// G8.5a: the police helicopter is a threat too while you're wanted (aimed at its middle, out to heliRange).
 /// Nothing helps through walls or cars. Added automatically by CameraFollow.
 public class LundunAimAssist : MonoBehaviour
 {
@@ -20,6 +21,8 @@ public class LundunAimAssist : MonoBehaviour
     [SerializeField] private float range = 70f;
     [Tooltip("Where on a person we aim (metres above their feet)")]
     [SerializeField] private float chestHeight = 1.25f;
+    [Tooltip("G8.5a: the police helicopter counts as a threat out to this far")]
+    [SerializeField] private float heliRange = 130f;
     [SerializeField] private Color hostileCrosshair = new Color(1f, 0.25f, 0.2f, 1f);
     [Tooltip("Auto-fire: how long the crosshair must be red before it shoots")]
     [SerializeField] private float autoFireDelay = 0.12f;
@@ -40,7 +43,7 @@ public class LundunAimAssist : MonoBehaviour
     /// A3 auto-fire: the crosshair has been on a threat (red) long enough to shoot by itself.
     public bool AutoFireReady { get { return onHostileSince > 0f && Time.time - onHostileSince >= autoFireDelay; } }
 
-    class Candidate { public Health h; public Transform t; public bool hostile; }
+    class Candidate { public Health h; public LundunHeli heli; public Transform t; public bool hostile; }
     private readonly List<Candidate> candidates = new List<Candidate>();
     private static readonly Collider[] found = new Collider[96];
     private Camera cam;
@@ -51,6 +54,7 @@ public class LundunAimAssist : MonoBehaviour
     private int npcMask, losMask;
     private float nextScan;
     private Vector3 hoverAim;
+    private Candidate hoverC;
     private float hoverRatio = 99f;
     private static float lastShot = -99f;
     private float onHostileSince = -1f;
@@ -99,7 +103,7 @@ public class LundunAimAssist : MonoBehaviour
 
     void Update()
     {
-        LookScale = 1f; Hover = null; HoverHostile = false; hoverRatio = 99f;
+        LookScale = 1f; Hover = null; HoverHostile = false; hoverRatio = 99f; hoverC = null;
         if (!Active()) { SetCrosshair(false); onHostileSince = -1f; return; }
 
         if (Time.time >= nextScan) { nextScan = Time.time + 0.1f; Scan(); }
@@ -109,21 +113,21 @@ public class LundunAimAssist : MonoBehaviour
         Candidate best = null; Vector3 bestAim = Vector3.zero;
         foreach (Candidate c in candidates)
         {
-            if (c.h == null || c.h.IsDead || c.t == null) continue;
-            Vector3 aim = c.t.position + Vector3.up * chestHeight;
+            if (!Usable(c)) continue;
+            Vector3 aim = AimPoint(c);
             Vector3 to = aim - cp;
             float d = to.magnitude;
-            if (d < 1f || d > range) continue;
-            float cone = Mathf.Atan2(Mathf.Max(SlowRadiusM[s], 0.8f), d) * Mathf.Rad2Deg;
+            if (d < 1f || d > RangeFor(c)) continue;
+            float cone = Mathf.Atan2(Mathf.Max(SlowRadiusM[s], 0.8f) + Size(c), d) * Mathf.Rad2Deg;
             float ang = Vector3.Angle(fwd, to);
             float ratio = ang / Mathf.Max(0.01f, cone);
             if (ratio >= 1f || ratio >= hoverRatio) continue;
-            if (Physics.Raycast(cp, to / d, d - 0.6f, losMask, QueryTriggerInteraction.Ignore)) continue;    // behind a wall or car
+            if (!Clear(cp, to, d, c)) continue;    // behind a wall or car
             hoverRatio = ratio; best = c; bestAim = aim;
         }
         if (best != null)
         {
-            Hover = best.h; HoverHostile = best.hostile; hoverAim = bestAim;
+            Hover = best.h; HoverHostile = best.hostile; hoverAim = bestAim; hoverC = best;      // Hover is null for the helicopter
             if (best.hostile) current = best;
             LookScale = Mathf.Lerp(SlowMin[s], 1f, hoverRatio * hoverRatio);
         }
@@ -152,7 +156,7 @@ public class LundunAimAssist : MonoBehaviour
             }
         }
 
-        if (Hover == null || !HoverHostile) return Vector2.zero;
+        if (hoverC == null || !HoverHostile) return Vector2.zero;
         bool aiming = LundunAim.Aiming || Time.time - TouchLookArea.LastDragTime < 0.35f || Time.time - lastShot < 0.3f;
         if (!aiming) return Vector2.zero;
         Vector3 to = hoverAim - cam.transform.position;
@@ -174,23 +178,36 @@ public class LundunAimAssist : MonoBehaviour
         Vector3 bestDir = forward; float bestRatio = 1f;
         foreach (Candidate c in candidates)
         {
-            if (!c.hostile || c.h == null || c.h.IsDead || c.t == null) continue;
-            Vector3 aim = c.t.position + Vector3.up * chestHeight;
+            if (!c.hostile || !Usable(c)) continue;
+            Vector3 aim = AimPoint(c);
             Vector3 to = aim - origin;
             float d = to.magnitude;
-            if (d < 1f || d > range) continue;
-            float cone = Mathf.Atan2(MagnetRadiusM[s] * scale, d) * Mathf.Rad2Deg;
+            if (d < 1f || d > RangeFor(c)) continue;
+            float cone = Mathf.Atan2(MagnetRadiusM[s] * scale + (c.heli != null && MagnetRadiusM[s] > 0f ? 1f : 0f), d) * Mathf.Rad2Deg;
             float ratio = Vector3.Angle(forward, to) / Mathf.Max(0.01f, cone);
             if (ratio >= bestRatio) continue;
-            if (Physics.Raycast(origin, to / d, d - 0.6f, losMask, QueryTriggerInteraction.Ignore)) continue;
+            if (!Clear(origin, to, d, c)) continue;
             bestRatio = ratio; bestDir = to / d;
         }
         return bestDir;
     }
 
     // ------------------------------------------------------------------ A2: snap and switch
-    bool Usable(Candidate c) { return c != null && c.h != null && !c.h.IsDead && c.t != null; }
-    Vector3 AimPoint(Candidate c) { return c.t.position + Vector3.up * chestHeight; }
+    bool Usable(Candidate c)
+    {
+        if (c == null || c.t == null) return false;
+        if (c.heli != null) return !c.heli.Down && !c.heli.Leaving;
+        return c.h != null && !c.h.IsDead;
+    }
+    Vector3 AimPoint(Candidate c) { return c.heli != null ? c.t.position : c.t.position + Vector3.up * chestHeight; }
+    float RangeFor(Candidate c) { return c.heli != null ? heliRange : range; }
+    float Size(Candidate c) { return c.heli != null ? 1.5f : 0f; }                // the helicopter is a big target
+    /// Nothing in the way (the helicopter's own body doesn't count: stop short of it).
+    bool Clear(Vector3 from, Vector3 to, float d, Candidate c)
+    {
+        float stop = c.heli != null ? d - 3.5f : d - 0.6f;
+        return stop <= 0f || !Physics.Raycast(from, to / d, stop, losMask, QueryTriggerInteraction.Ignore);
+    }
 
     Vector2 AnglesTo(Vector3 point)
     {
@@ -205,11 +222,11 @@ public class LundunAimAssist : MonoBehaviour
         if (!Usable(c) || !c.hostile) return false;
         Vector3 cp = cam.transform.position, to = AimPoint(c) - cp;
         float d = to.magnitude;
-        if (d < 1f || d > range) return false;
+        if (d < 1f || d > RangeFor(c)) return false;
         angle = Vector3.Angle(cam.transform.forward, to);
         Vector3 f = cam.transform.forward; f.y = 0f; Vector3 t = to; t.y = 0f;
         signedYaw = Vector3.SignedAngle(f, t, Vector3.up);
-        return !Physics.Raycast(cp, to / d, d - 0.6f, losMask, QueryTriggerInteraction.Ignore);
+        return Clear(cp, to, d, c);
     }
 
     /// Going into aim: turn onto the threat closest to the crosshair, if one's near enough. Pedestrians never.
@@ -264,6 +281,7 @@ public class LundunAimAssist : MonoBehaviour
     void Scan()
     {
         Health keepCurrent = Usable(current) ? current.h : null, keepSnap = Usable(snap) ? snap.h : null;
+        LundunHeli keepCurrentHeli = Usable(current) ? current.heli : null, keepSnapHeli = Usable(snap) ? snap.heli : null;
         current = null; snap = null;
         candidates.Clear();
         int n = Physics.OverlapSphereNonAlloc(player.position, range, found, npcMask, QueryTriggerInteraction.Ignore);
@@ -285,6 +303,17 @@ public class LundunAimAssist : MonoBehaviour
             if (h == keepCurrent) current = nc;
             if (h == keepSnap) snap = nc;
         }
+        // G8.5a: the police helicopter, while you're wanted
+        if (w != null && w.Stars > 0)
+            foreach (LundunHeli heli in LundunHeli.Active)
+            {
+                if (heli == null || heli.Down || heli.Leaving) continue;
+                if ((heli.transform.position - player.position).sqrMagnitude > heliRange * heliRange) continue;
+                Candidate hc = new Candidate { heli = heli, t = heli.transform, hostile = true };
+                candidates.Add(hc);
+                if (keepCurrentHeli != null && heli == keepCurrentHeli) current = hc;
+                if (keepSnapHeli != null && heli == keepSnapHeli) snap = hc;
+            }
     }
 
     void SetCrosshair(bool onHostile)

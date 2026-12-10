@@ -33,6 +33,9 @@ public class CameraFollow : MonoBehaviour
     [SerializeField] private float touchSensitivity = 0.2f;
     [SerializeField] private float minPitch = -20f;
     [SerializeField] private float maxPitch = 60f;
+    [Tooltip("G8.5a: on foot (third person) you can look up this far (degrees above level) — enough for the police helicopter. " +
+             "The camera itself stays at the minPitch angle behind you; only the view tilts further up.")]
+    [SerializeField] private float onFootLookUp = 65f;
 
     [Header("Turning response (A1)")]
     [Tooltip("Slow drags turn a little less (precise); quick flicks turn more")]
@@ -254,7 +257,8 @@ public class CameraFollow : MonoBehaviour
         if (wantFp && fp < 0.05f) fp = 0.05f;
         if (vehicleMode || HeliMode) fp = 0f;                                  // into a car: straight to the car camera
         FirstPersonNow = wantFp && fp > 0.5f;
-        pitch = Mathf.Clamp(pitch, Mathf.Lerp(minPitch, fpMinPitch, fp), Mathf.Lerp(maxPitch, fpMaxPitch, fp));
+        float upLimit = vehicleMode || HeliMode ? minPitch : Mathf.Min(minPitch, -onFootLookUp);     // G8.5a: look up on foot
+        pitch = Mathf.Clamp(pitch, Mathf.Lerp(upLimit, fpMinPitch, fp), Mathf.Lerp(maxPitch, fpMaxPitch, fp));
 
         // Ease between on-foot and in-car framing
         float step = 5f * Time.deltaTime;
@@ -293,8 +297,11 @@ public class CameraFollow : MonoBehaviour
         if (indoor > 0f) { camDistance *= Mathf.Lerp(1f, indoorDistanceScale, indoor); camHeight *= Mathf.Lerp(1f, indoorHeightScale, indoor); }
 
         Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+        // G8.5a: looking up past minPitch tilts the view only; the camera keeps its place behind his shoulder
+        // (orbiting further would put it under the pavement)
+        Quaternion orbit = Quaternion.Euler(Mathf.Max(pitch, minPitch), yaw, 0f);
         Vector3 pivot = target.position + Vector3.up * camHeight;
-        Vector3 focusPoint = pivot + rotation * Vector3.right * camShoulder;
+        Vector3 focusPoint = pivot + orbit * Vector3.right * camShoulder;
 
         // G3: never inside a wall. First the shoulder offset (standing against a wall), then the arm back.
         float dist = camDistance;
@@ -303,7 +310,7 @@ public class CameraFollow : MonoBehaviour
             if (Physics.Linecast(pivot, focusPoint, out RaycastHit side, collisionLayers, QueryTriggerInteraction.Ignore) && Big(side.collider))
                 focusPoint = side.point - (focusPoint - pivot).normalized * (collisionRadius + 0.05f);
             float want = camDistance;
-            if (Physics.SphereCast(focusPoint, collisionRadius, -(rotation * Vector3.forward), out RaycastHit hit, camDistance, collisionLayers, QueryTriggerInteraction.Ignore)
+            if (Physics.SphereCast(focusPoint, collisionRadius, -(orbit * Vector3.forward), out RaycastHit hit, camDistance, collisionLayers, QueryTriggerInteraction.Ignore)
                 && Big(hit.collider))
                 want = Mathf.Max(0.35f, hit.distance - 0.05f);
             if (collideDistance < 0f || want < collideDistance) collideDistance = want;            // pull in at once
@@ -311,7 +318,7 @@ public class CameraFollow : MonoBehaviour
             dist = Mathf.Min(camDistance, collideDistance);
         }
 
-        transform.position = focusPoint - rotation * Vector3.forward * dist;
+        transform.position = focusPoint - orbit * Vector3.forward * dist;
         transform.rotation = rotation;
         if (fp > 0f) FirstPerson(rotation, aimIn);
         else HideHead(false);

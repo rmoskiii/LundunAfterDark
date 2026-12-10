@@ -9,7 +9,12 @@ using UnityEngine.Rendering;
 ///   • by day it can also spot James from the air nearby; at night only the beam (and very close) finds him
 ///   • it follows from the air, staying high; hide under cover to break its line of sight
 ///   • it can be shot down (tough: roughly three carbine magazines); it catches fire, falls and explodes
-///   • when the stars clear it flies off. No marksman (yet) — see how the searchlight plays first.
+///   • when the stars clear it flies off
+///   • G8.5a: sharper (spots James by day within 55 m of the point below it), keeps after him for 4 s once it
+///     loses sight, and searches where he was HEADING, not just where he was
+///   • G8.5a, 5★: a marksman in the door. A red laser settles on James for about a second, then a shot (roughly one
+///     every 2.5 s). Hit chance: 35% standing, 20% on the move, 10% in a car (it hits the car). Roofs, bridges and
+///     tunnels block it like the searchlight.
 /// Spawned by PoliceDirector. Shows on the minimap with its beam's footprint.
 public class LundunHeli : MonoBehaviour
 {
@@ -21,8 +26,22 @@ public class LundunHeli : MonoBehaviour
     [SerializeField] private float orbitRadius = 26f;          // circling James while it can see him
     [Header("Searchlight")]
     [SerializeField] private float beamFootprint = 7f;         // radius of the bright spot on the ground (m)
-    [SerializeField] private float daySpotting = 32f;          // by day it can spot James this far from the point below it
+    [SerializeField] private float daySpotting = 55f;          // by day it can spot James this far from the point below it (G8.5a: was 32)
     [SerializeField] private float sweepSpeed = 0.35f;
+    [Tooltip("G8.5a: after losing sight it keeps after him this long (light on where he's gone)")]
+    [SerializeField] private float keepTracking = 4f;
+    [Tooltip("G8.5a: it searches up to this many seconds ahead along the way he was going")]
+    [SerializeField] private float predictAhead = 6f;
+    [Tooltip("G8.5a: the area it sweeps is never wider than this (m), however big the search area")]
+    [SerializeField] private float maxSweepRadius = 140f;
+    [Header("Marksman (G8.5a)")]
+    [SerializeField] private int marksmanFromStars = 5;
+    [Tooltip("Seconds the laser sits on James before each shot (the warning)")]
+    [SerializeField] private float aimTime = 1f;
+    [Tooltip("Seconds from one shot to the next (laser time included)")]
+    [SerializeField] private float shotCycle = 2.5f;
+    [SerializeField] private float hitStanding = 0.35f, hitMoving = 0.2f, hitInCar = 0.1f;
+    [SerializeField] private float damage = 10f, damageToCar = 6f;
     [Header("Toughness")]
     [SerializeField] private float health = 600f;
 
@@ -31,6 +50,8 @@ public class LundunHeli : MonoBehaviour
     public Vector3 BeamPoint { get; private set; }
     public float BeamRadius => beamFootprint;
     public bool Leaving => leaving;
+    /// G8.5a: shot down (burning, falling): no longer a target.
+    public bool Down => falling;
 
     private Transform rotor, tailRotor, lightPivot, beamCone;
     private Light spot;
@@ -42,6 +63,13 @@ public class LundunHeli : MonoBehaviour
     private float orbitAngle, sweepT, lastSaw = -99f, leaveAt;
     private bool leaving, falling;
     private int blockMask;
+    // G8.5a: following, and the marksman
+    private Vector3 seenAt, seenVel, lastPlayerPos;
+    private bool havePlayerPos;
+    private Transform gun;
+    private LineRenderer laser, tracer;
+    private AudioSource gunAudio;
+    private float aimingSince = -1f, nextShot, tracerOff;
 
     // ------------------------------------------------------------------ spawning
     /// A helicopter coming in from far off, high up, out of sight.
@@ -92,6 +120,15 @@ public class LundunHeli : MonoBehaviour
         spot.color = new Color(0.92f, 0.96f, 1f); spot.shadows = LightShadows.None;
         beamCone = BeamMesh(lightPivot);
 
+        // G8.5a: the marksman's door (left side) with a laser sight and a tracer
+        gun = new GameObject("Marksman").transform;
+        gun.SetParent(transform, false); gun.localPosition = new Vector3(-1.05f, -0.35f, 0.6f);
+        laser = Line("Laser", new Color(1f, 0.08f, 0.05f, 0.85f), 0.035f, 0.02f);
+        tracer = Line("HeliTracer", new Color(1f, 0.85f, 0.45f, 1f), 0.07f, 0.03f);
+        gunAudio = gameObject.AddComponent<AudioSource>();
+        gunAudio.spatialBlend = 1f; gunAudio.minDistance = 35f; gunAudio.maxDistance = 350f;
+        gunAudio.rolloffMode = AudioRolloffMode.Linear; gunAudio.playOnAwake = false;
+
         // one collider for bullets (and crashing)
         CapsuleCollider col = gameObject.AddComponent<CapsuleCollider>();
         col.direction = 2; col.radius = 1.1f; col.height = 6f; col.center = new Vector3(0f, 0f, -0.8f);
@@ -114,6 +151,7 @@ public class LundunHeli : MonoBehaviour
 
         foreach (Transform t in GetComponentsInChildren<Transform>(true)) t.gameObject.layer = LayerMask.NameToLayer("Vehicle") >= 0 ? LayerMask.NameToLayer("Vehicle") : 0;
         lightPivot.gameObject.layer = 0;
+        gun.gameObject.layer = 0;
         if (body != null) body.name = "Body";
     }
 
@@ -158,9 +196,9 @@ public class LundunHeli : MonoBehaviour
         }
         else
         {
-            bool tracking = Time.time - lastSaw < 3f && player != null;
-            Vector3 centre = tracking ? player.position : w.LastKnownPosition;
-            float radius = tracking ? orbitRadius : Mathf.Max(orbitRadius, w.SearchRadius * 0.55f);
+            bool tracking = Time.time - lastSaw < keepTracking && player != null;    // G8.5a: was 3 s
+            Vector3 centre = tracking ? player.position : Predicted(w);
+            float radius = tracking ? orbitRadius : Mathf.Max(orbitRadius, Mathf.Min(w.SearchRadius, maxSweepRadius) * 0.55f);
             orbitAngle += (tracking ? 0.32f : 0.18f) * Time.deltaTime;
             goal = centre + new Vector3(Mathf.Cos(orbitAngle), 0f, Mathf.Sin(orbitAngle)) * radius;
             goal.y = GroundY(goal) + altitude;
@@ -181,7 +219,34 @@ public class LundunHeli : MonoBehaviour
             transform.rotation = Quaternion.Slerp(transform.rotation, yaw * tilt, 1.8f * Time.deltaTime);
         }
 
+        Follow(player);
         Searchlight(w, player);
+        Marksman(w, player);
+    }
+
+    /// G8.5a: James's ground velocity, remembered from the last time it saw him.
+    void Follow(Transform player)
+    {
+        if (player == null || Time.deltaTime <= 0f) return;
+        Vector3 p = player.position;
+        if (!havePlayerPos) { lastPlayerPos = p; havePlayerPos = true; return; }
+        Vector3 v = (p - lastPlayerPos) / Time.deltaTime; v.y = 0f;
+        lastPlayerPos = p;
+        if (v.magnitude > 80f) return;                                         // a teleport, not a run
+        if (Time.time - lastSaw < 0.5f)
+        {
+            seenAt = p;
+            seenVel = Vector3.Lerp(seenVel, v, 1f - Mathf.Exp(-2f * Time.deltaTime));
+        }
+    }
+
+    /// G8.5a: where to look once it's lost him: along the way he was going (a few seconds' worth), or the search
+    /// area if it's never had him / the sighting is old.
+    Vector3 Predicted(WantedSystem w)
+    {
+        float since = Time.time - lastSaw;
+        if (since > 20f || seenAt == Vector3.zero) return w.LastKnownPosition;
+        return seenAt + seenVel * Mathf.Min(since, predictAhead);
     }
 
     void Searchlight(WantedSystem w, Transform player)
@@ -192,12 +257,12 @@ public class LundunHeli : MonoBehaviour
 
         // aim: locked on James while it can see him, otherwise sweeping the search area
         Vector3 target;
-        if (!leaving && player != null && Time.time - lastSaw < 1.5f) target = player.position;
+        if (!leaving && player != null && Time.time - lastSaw < keepTracking) target = player.position;   // G8.5a: was 1.5 s
         else
         {
             sweepT += sweepSpeed * Time.deltaTime;
-            Vector3 c = w.LastKnownPosition;
-            float r = Mathf.Max(8f, w.SearchRadius * 0.7f);
+            Vector3 c = Predicted(w);
+            float r = Mathf.Max(8f, Mathf.Min(w.SearchRadius, maxSweepRadius) * 0.7f);
             target = c + new Vector3(Mathf.Sin(sweepT * 1.3f), 0f, Mathf.Sin(sweepT * 0.9f + 1.1f)) * r;
             target.y = GroundY(target);
         }
@@ -232,11 +297,60 @@ public class LundunHeli : MonoBehaviour
         SeesPlayer = false;
         if (spot != null) spot.enabled = false;
         if (beamCone != null) beamCone.gameObject.SetActive(false);
+        if (laser != null) laser.enabled = false;
+        if (tracer != null) tracer.enabled = false;
         CrimeSystem.Report(CrimeType.DestroyPoliceCar, transform.position);      // bringing down a police helicopter
         rb.isKinematic = false; rb.useGravity = true;
         rb.linearVelocity = velocity;
         rb.AddTorque(new Vector3(Random.Range(-0.5f, 0.5f), 3f, Random.Range(-0.5f, 0.5f)), ForceMode.VelocityChange);
         Destroy(gameObject, 30f);
+    }
+
+    // ------------------------------------------------------------------ G8.5a: the marksman (5★)
+    void Marksman(WantedSystem w, Transform player)
+    {
+        if (tracer != null && tracer.enabled && Time.time > tracerOff) tracer.enabled = false;
+        bool can = !leaving && !falling && player != null && w.Stars >= marksmanFromStars && Time.time - lastSaw < 0.4f
+                   && !CameraFollow.HeliMode;                                // not while James is flying one himself (M15)
+        if (!can || Time.time < nextShot) { aimingSince = -1f; if (laser != null) laser.enabled = false; return; }   // lost him: the aim starts again
+
+        Vector3 from = gun.position, at = PoliceAim.Centre(player);
+        if (aimingSince < 0f) aimingSince = Time.time;
+        if (laser != null)
+        {
+            // the dot settles onto him over the second: a little wander first, steady at the end
+            float settle = 1f - Mathf.Clamp01((Time.time - aimingSince) / Mathf.Max(0.1f, aimTime));
+            Vector3 wander = new Vector3(Mathf.Sin(Time.time * 7.3f), Mathf.Sin(Time.time * 5.1f + 1f), Mathf.Sin(Time.time * 6.2f + 2f)) * 0.9f * settle;
+            laser.SetPosition(0, from); laser.SetPosition(1, at + wander);
+            laser.enabled = true;
+        }
+        if (Time.time - aimingSince < aimTime) return;
+
+        // fire
+        aimingSince = -1f;
+        nextShot = Time.time + Mathf.Max(0.2f, shotCycle - aimTime);
+        if (laser != null) laser.enabled = false;
+        float chance = player.GetComponent<VehicleHealth>() != null ? hitInCar : (PoliceTiers.TargetSpeed(player) > 1.5f ? hitMoving : hitStanding);
+        Vector3 end = PoliceAim.Fire(transform, from, player, chance, 180f, damage, damageToCar);
+        AudioClip clip = LundunGunAudio.Shot(LundunWeapons.Kind.Carbine);
+        if (clip != null && gunAudio != null) { gunAudio.pitch = Random.Range(0.9f, 0.97f); gunAudio.PlayOneShot(clip, 0.9f); }
+        if (tracer != null) { tracer.SetPosition(0, from); tracer.SetPosition(1, end); tracer.enabled = true; tracerOff = Time.time + 0.06f; }
+    }
+
+    LineRenderer Line(string name, Color c, float startWidth, float endWidth)
+    {
+        GameObject g = new GameObject(name);
+        g.transform.SetParent(transform, false);
+        LineRenderer lr = g.AddComponent<LineRenderer>();
+        Shader s = Shader.Find("Universal Render Pipeline/Unlit");
+        Material m = new Material(s != null ? s : Shader.Find("Sprites/Default"));
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+        m.color = c;
+        lr.sharedMaterial = m; lr.positionCount = 2; lr.useWorldSpace = true;
+        lr.startWidth = startWidth; lr.endWidth = endWidth;
+        lr.shadowCastingMode = ShadowCastingMode.Off; lr.receiveShadows = false;
+        lr.enabled = false;
+        return lr;
     }
 
     // ------------------------------------------------------------------ helpers
