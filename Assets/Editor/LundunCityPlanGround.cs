@@ -248,7 +248,8 @@ namespace LundunGreybox
             {
                 KitPlan p = KitPlanFor(b); if (p == null) continue;
                 bool hard = p.type == KitType.Parade || p.type == KitType.Pub || p.type == KitType.EstParade || p.type == KitType.Garages || p.type == KitType.Office ||
-                            p.type == KitType.Warehouse || p.type == KitType.Tower || p.type == KitType.DeptStore || p.type == KitType.MusicHall || p.type == KitType.Civic || p.mixed;
+                            p.type == KitType.Warehouse || p.type == KitType.Tower || p.type == KitType.DeptStore || p.type == KitType.MusicHall || p.type == KitType.Civic || p.mixed
+                            || p.type == KitType.NewBuild || p.type == KitType.ResiTower;          // G8.8a: paved forecourts
                 if (!hard) continue;
                 double reachF = p.type == KitType.Garages ? 9 : Math.Min(12, Math.Max(3, p.gap + 1));
                 GRect(p.c + p.n * (p.D / 2 + reachF / 2), p.n.Left, p.W / 2 + 1, reachF / 2, GNone, true);

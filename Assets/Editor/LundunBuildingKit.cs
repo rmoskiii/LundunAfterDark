@@ -24,7 +24,8 @@ namespace LundunGreybox
         public const string KitMatA = "Bld_Kit_A", KitMatB = "Bld_Kit_B";
 
         public enum KitType { Terrace, Parade, Pub, Infill, Stucco, Mansion, Georgian, Tower, Office, Warehouse, EstTower, Deck, Maisonette, EstParade, Garages,
-            DeptStore, MusicHall, Civic }        // E1: Brixtun's landmark buildings
+            DeptStore, MusicHall, Civic,         // E1: Brixtun's landmark buildings
+            NewBuild, ResiTower, CouncilTower }  // G8.8a: modern London (LundunBuildingKitModern)
 
         public class KitPlan
         {
@@ -179,6 +180,7 @@ namespace LundunGreybox
                     break;
                 default: p.type = KitType.Infill; break;
             }
+            Modernise(b, p, cls, onRoad);                                  // G8.8a: its own random stream
             return p;
         }
 
@@ -195,7 +197,7 @@ namespace LundunGreybox
                 kitPlans[b] = p;
                 string ck = "_" + (int)Math.Floor((b.c.x - ChunkOrigin) / ChunkSize) + "_" + (int)Math.Floor((b.c.z - ChunkOrigin) / ChunkSize);
                 if (b == lagosBld && LagosKit(chunks, ck, p, b)) { int lc; KitCounts.TryGetValue("Parade", out lc); KitCounts["Parade"] = lc + 1; continue; }   // S3
-                Kit k = new Kit { A = ChunkMesh(chunks, KitMatA + ck, KitMatA), B = ChunkMesh(chunks, KitMatB + ck, KitMatB), p = p, rnd = kr, h = b.h };
+                Kit k = new Kit { A = ChunkMesh(chunks, KitMatA + ck, KitMatA), B = ChunkMesh(chunks, KitMatB + ck, KitMatB), C = ChunkMesh(chunks, KitMatC + ck, KitMatC), p = p, rnd = kr, h = b.h };
                 k.rv = new Random(VarietySeed(b)); k.shade = k.rv.Next(2);        // G8.6a
                 k.spots = new KitSpots(); kitSpots[b] = k.spots;                  // G8.6a Pass 2
                 switch (p.type)
@@ -218,6 +220,9 @@ namespace LundunGreybox
                     case KitType.DeptStore: k.DeptStore(); break;
                     case KitType.MusicHall: k.MusicHall(); break;
                     case KitType.Civic: k.Civic(); break;
+                    case KitType.NewBuild: k.NewBuild(); break;           // G8.8a
+                    case KitType.ResiTower: k.ResiTower(); break;
+                    case KitType.CouncilTower: k.CouncilTower(); break;
                 }
                 string tn = p.type.ToString();
                 int c; KitCounts.TryGetValue(tn, out c); KitCounts[tn] = c + 1;
@@ -249,7 +254,7 @@ namespace LundunGreybox
 
             double W { get { return p.W; } }
             double D { get { return p.D; } }
-            MeshData M(int atlas) { return atlas == 0 ? A : B; }
+            MeshData M(int atlas) { return atlas == 0 ? A : atlas == 1 ? B : C; }
 
             /// Local → world: s along the front (to the right seen from the street), d inwards from the front face.
             V2 P(double s, double d) { return p.c + p.r * s + p.n * (D / 2 - d); }

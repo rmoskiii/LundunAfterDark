@@ -17,7 +17,7 @@ public static class LundunBuildingKitBuilder
     const string Dir = "Assets/World/Generated/BuildingKit";
     const string MatDir = "Assets/World/Materials";
     const string PrefKey = "Lundun.BuildingKit";
-    const int ArtVersion = 9;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board, 7 = G8.6a depth, normal maps, window columns, two shades, 8 = G8.6a Pass 2 wall wear, 9 = G8.6a Pass 3 glass blinds, normal maps off. Bump when the painting code changes, so the atlases are redrawn
+    const int ArtVersion = 10;                       // 2 = L5 window light variety, 3 = L6 railway strips, 4 = E7 Wheel signs, 5 = E1 Brixtun signs, 6 = E2 Brixtun girders + station board, 7 = G8.6a depth, normal maps, window columns, two shades, 8 = G8.6a Pass 2 wall wear, 9 = G8.6a Pass 3 glass blinds, normal maps off, 10 = G8.8a atlas C (modern London). Bump when the painting code changes, so the atlases are redrawn
 
     static LundunBuildingKitBuilder() { Generator.UseBuildingKit = EditorPrefs.GetBool(PrefKey, true); }
 
@@ -49,15 +49,16 @@ public static class LundunBuildingKitBuilder
         string vfile = Dir + "/version.txt";
         bool redraw = force || !File.Exists(vfile) || File.ReadAllText(vfile).Trim() != ArtVersion.ToString()
                       || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B.png") == null
+                      || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_C.png") == null
                       || (KitArt.NormalMaps && (AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_A_Normal.png") == null || AssetDatabase.LoadAssetAtPath<Texture2D>(Dir + "/Kit_B_Normal.png") == null));
         try
         {
-            for (int a = 0; a < 2; a++)
+            for (int a = 0; a < KitArt.Atlases; a++)                  // G8.8a: A, B and C
             {
-                string n = a == 0 ? "A" : "B";
+                string n = a == 0 ? "A" : a == 1 ? "B" : "C";
                 if (redraw)
                 {
-                    EditorUtility.DisplayProgressBar("Lundun", "Painting the building atlas " + n + "…", 0.2f + a * 0.4f);
+                    EditorUtility.DisplayProgressBar("Lundun", "Painting the building atlas " + n + "…", 0.1f + a * 0.28f);
                     KitArt.Atlas at = KitArt.Paint(a);
                     SaveTexture(Dir + "/Kit_" + n + ".png", at.rgba, KitArt.W, KitArt.H, true);
                     SaveTexture(Dir + "/Kit_" + n + "_Glow.png", at.glow, KitArt.GlowW, KitArt.GlowH, false);
@@ -91,7 +92,7 @@ public static class LundunBuildingKitBuilder
 
     static Material MakeMaterial(int atlas)
     {
-        string name = atlas == 0 ? Generator.KitMatA : Generator.KitMatB, n = atlas == 0 ? "A" : "B";
+        string name = atlas == 0 ? Generator.KitMatA : atlas == 1 ? Generator.KitMatB : Generator.KitMatC, n = atlas == 0 ? "A" : atlas == 1 ? "B" : "C";
         string path = MatDir + "/" + name + ".mat";
         Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (m == null)
@@ -189,7 +190,7 @@ public static class LundunBuildingKitBuilder
         SerializedObject so = new SerializedObject(ll);
         SerializedProperty arr = so.FindProperty("windowMaterials");
         if (arr == null) return;
-        foreach (string name in new[] { Generator.KitMatA, Generator.KitMatB })
+        foreach (string name in new[] { Generator.KitMatA, Generator.KitMatB, Generator.KitMatC })
         {
             Material m = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/" + name + ".mat");
             if (m == null) continue;

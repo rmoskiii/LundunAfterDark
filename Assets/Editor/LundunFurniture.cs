@@ -120,7 +120,8 @@ namespace LundunGreybox
                     case KitType.Pub: PubSigns(p); break;
                     case KitType.Parade: if (frng.NextDouble() < 0.35) KerbBollards(p); if (frng.NextDouble() < 0.25) CycleStands(p); break;
                     case KitType.Office: if (frng.NextDouble() < 0.5) CycleStands(p); break;
-                    case KitType.Deck: case KitType.Maisonette: case KitType.EstTower: EstateFence(p); break;
+                    case KitType.Deck: case KitType.Maisonette: case KitType.EstTower: case KitType.CouncilTower: EstateFence(p); break;
+                    case KitType.NewBuild: case KitType.ResiTower: if (frng.NextDouble() < 0.6) CycleStands(p); break;   // G8.8a
                 }
             }
             Market();

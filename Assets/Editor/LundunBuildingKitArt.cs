@@ -38,14 +38,26 @@ namespace LundunGreybox
             B_Balcony = 20, B_GlassSilver = 21, B_EstBrick = 22, B_WhYel = 23, B_WhRed = 24, B_TowerUpB = 25, B_EstShop = 26,
             B_RailArchLo = 27, B_RailArchHi = 28, B_Girder = 29, B_Train = 30, B_Station = 31;     // railway: viaduct arches (two strips, 0–3.85 m and 3.85–7.7 m), bridge girders, train sides, station boards
 
+        // atlas C (G8.8a): modern London — new-build brick and cladding, residential glass, refurbished council towers.
+        // Rows 18–31 are free (Pass 3: hoardings, coffee shops).
+        public const int C_NewBuff = 1, C_NewRed = 2, C_NewGrey = 3, C_LoggiaBuff = 4, C_LoggiaRed = 5, C_CladBronze = 6, C_CladZinc = 7,
+            C_NewGf = 8, C_ResiGlass = 9, C_ResiPanel = 10, C_WinterGarden = 11, C_GlassBalcony = 12, C_Council = 13,
+            C_PlainBuff = 14, C_PlainRed = 15, C_PlainGrey = 16, C_CouncilB = 17;
+        public const int Atlases = 3;
+
         // design storey height (m) and unit width (m) of every strip
         static readonly double[] FloorA = { 3.75, 3.2, 3.2, 3.2, 3.6, 7.0, 16, 3.1, 3.1, 3.1, 3.3, 3.3, 3.3, 3.2, 3.2, 3.2, 3.2, 4.0, 3.6, 3.8, 3.4, 3.8, 3.5, 3.6, 3.4, 1.0, 3.4, 3.5, 4.0, 1.2, 1.2, 2.6 };
         static readonly double[] UnitA = { 1, 32, 32, 32, 32, 32, 32, 5.3333333, 5.3333333, 5.3333333, 5.3333333, 5.3333333, 5.3333333, 1, 6.4, 6.4, 6.4, 6.4, 6.4, 6.4, 8, 8, 5.3333333, 5.3333333, 6.4, 32, 32, 32, 8, 6.4, 6.4, 32 };
         static readonly double[] FloorB = { 3.75, 3.0, 3.0, 2.9, 2.9, 2.9, 3.0, 2.6, 2.9, 3.0, 3.6, 3.6, 4.2, 3.8, 3.8, 3.8, 3.8, 4.8, 16, 3.0, 1.1, 3.8, 2.9, 3.6, 3.6, 2.9, 4.0, 3.85, 3.85, 2.6, 2.9, 1.2 };
         static readonly double[] UnitB = { 1, 32, 4, 5.3333333, 5.3333333, 5.3333333, 5.3333333, 2.6666667, 4, 4, 10.666667, 10.666667, 10.666667, 1.6, 1.6, 1.6, 1.6, 8, 32, 32, 5.3333333, 1.6, 32, 32, 32, 4, 6.4, 8, 8, 32, 10.666667, 6.4 };
 
-        public static double FloorH(int atlas, int row) { return atlas == 0 ? FloorA[row] : FloorB[row]; }
-        public static double UnitW(int atlas, int row) { return atlas == 0 ? UnitA[row] : UnitB[row]; }
+        static readonly double[] FloorC = { 3.75, 3.15, 3.15, 3.15, 3.15, 3.15, 3.15, 3.15, 4.5, 3.15, 3.15, 3.15, 1.1, 2.9, 3.15, 3.15, 3.15, 2.9,
+            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3 };
+        static readonly double[] UnitC = { 1, 3.2, 3.2, 3.2, 6.4, 6.4, 1.6, 1.6, 8, 1.6, 3.2, 3.2, 5.3333333, 4, 32, 32, 32, 4,
+            32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32 };
+
+        public static double FloorH(int atlas, int row) { return atlas == 0 ? FloorA[row] : atlas == 1 ? FloorB[row] : FloorC[row]; }
+        public static double UnitW(int atlas, int row) { return atlas == 0 ? UnitA[row] : atlas == 1 ? UnitB[row] : UnitC[row]; }
         public static int Units(int atlas, int row) { return (int)Math.Round(RepeatM / UnitW(atlas, row)); }
         /// V of a strip: t = 0 bottom of the storey, 1 = top.
         public static double V(int row, double t) { return (row * Pitch + Pad + Math.Max(0, Math.Min(1, t)) * Content) / H; }
@@ -148,7 +160,10 @@ namespace LundunGreybox
         static readonly int[] FlatA = { Swatch, A_Slate, A_RoofFlat, A_ShopGf, A_PubGf, A_WheelSigns, A_BrixtunSigns, A_BrixGirder };
         static readonly int[] FlatB = { Swatch, B_GlassBlue, B_GlassGreen, B_OfficeStone, B_OfficeDark, B_Lobby, B_RoofFlat, B_Plant, B_GlassSilver, B_EstShop,
             B_RailArchLo, B_RailArchHi, B_Girder, B_Train, B_Station };
-        public static bool IsFlat(int atlas, int row) { return Array.IndexOf(atlas == 0 ? FlatA : FlatB, row) >= 0; }
+        static readonly int[] SplitC = { C_NewBuff, C_NewRed, C_NewGrey, C_LoggiaBuff, C_LoggiaRed, C_ResiPanel, C_Council, C_CouncilB };
+        static readonly int[] FlatC = { Swatch, C_ResiGlass, C_WinterGarden, C_GlassBalcony, C_CladBronze, C_CladZinc, C_NewGf,
+            18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31 };
+        public static bool IsFlat(int atlas, int row) { return Array.IndexOf(atlas == 0 ? FlatA : atlas == 1 ? FlatB : FlatC, row) >= 0; }
 
         // ------------------------------------------------------------------ G8.6a Pass 2 (B3a): wall wear
         // How weathered each strip is. Strips belong to building types, and types to districts, so this is the agreed
@@ -165,7 +180,11 @@ namespace LundunGreybox
             0.9,  1.0,  0.6,  0.6,  0.6,  0,    0,    0,    0,    0,  // tower up, stair core, warehouse up yellow / red / ground, glass ×2, office stone, office dark, lobby
             0,    0,    0.9,  0,    0.9,  0.6,  0.6,  0.9,  0,        // flat roof, plant, balcony, glass silver, estate brick, warehouse yellow / red, tower up B, estate shop
             0,    0,    0,    0,    0 };                              // railway
-        public static double WearOf(int atlas, int row) { return IsFlat(atlas, row) ? 0 : (atlas == 0 ? WearA : WearB)[row]; }
+        // G8.8a: new-builds barely weathered yet; the council towers as worn as the estates'
+        static readonly double[] WearC = {
+            0,    0.15, 0.15, 0.15, 0.15, 0.15, 0,    0,    0,    0,    0.12, 0,    0,    0.75, 0.15, 0.15, 0.15, 0.6,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        public static double WearOf(int atlas, int row) { return IsFlat(atlas, row) ? 0 : (atlas == 0 ? WearA : atlas == 1 ? WearB : WearC)[row]; }
 
         /// Thin vertical rivulets: 0..1, repeating with the strip (so units and columns still join).
         static double Rivulet(int gx, double widthPx, int seed)
@@ -238,7 +257,7 @@ namespace LundunGreybox
         /// The two shades (B2): mansion, Georgian and stucco rows in atlas A, the estate's brick rows in atlas B.
         static void ApplyShades(List<Facade> L, int atlas)
         {
-            int[] split = atlas == 0 ? SplitA : SplitB;
+            int[] split = atlas == 0 ? SplitA : atlas == 1 ? SplitB : SplitC;
             double[] cream = { 1.0, 0.965, 0.885 };
             foreach (Facade f in L)
             {
@@ -253,19 +272,19 @@ namespace LundunGreybox
                     if (f.row == A_StuccoUp || f.row == A_StuccoGf) { f.tint2 = cream; f.shadeFrom = (units + 1) / 2; }
                     if (f.row == A_Stucco) { f.tint2 = cream; f.plainShade = true; }
                 }
-                else
+                else if (atlas == 1)
                 {
                     if (f.row == B_EstDeck || f.row == B_EstBack || f.row == B_EstBrickUp || f.row == B_EstGf || f.row == B_Garages) { f.brick2 = 7; f.shadeFrom = (units + 1) / 2; }
                     if (f.row == B_EstBrick) { f.brick2 = 7; f.plainShade = true; }
                 }
             }
         }
-        static List<Facade> Defs(int atlas) { List<Facade> L = atlas == 0 ? DefsA() : DefsB(); ApplyShades(L, atlas); return L; }
+        static List<Facade> Defs(int atlas) { List<Facade> L = atlas == 0 ? DefsA() : atlas == 1 ? DefsB() : DefsC(); ApplyShades(L, atlas); return L; }
 
         /// Is this a plain wall row that comes in two 16 m halves (shade 0 left, shade 1 right)?
         public static bool PlainShade(int atlas, int row)
         {
-            return atlas == 0 ? row == A_MansionPlain || row == A_GeorgPlain || row == A_Stucco : row == B_EstBrick;
+            return atlas == 0 ? row == A_MansionPlain || row == A_GeorgPlain || row == A_Stucco : atlas == 1 && row == B_EstBrick;
         }
         public const double ShadeHalf = 16.0;
 
@@ -292,7 +311,7 @@ namespace LundunGreybox
         {
             lock (infoLock)
             {
-                if (rowInfo.Count == 0) { BuildInfo(0); BuildInfo(1); }
+                if (rowInfo.Count == 0) { BuildInfo(0); BuildInfo(1); BuildInfo(2); }
                 RowInfo ri; return rowInfo.TryGetValue(atlas * 100 + row, out ri) ? ri : null;
             }
         }
@@ -458,8 +477,10 @@ namespace LundunGreybox
 
         // brick: base colour, variation, mortar
         static readonly double[][] BrickBase = { C("8a4632"), C("b09668"), C("7e7058"), C("6e4a38"), C("9a5a3e"),
-            C("6f4136"), C("ad946a"), C("8c7655") };    // G8.6a shade 1: 5 plum-brown mansion brick, 6 yellow stock (Flemish), 7 buff estate brick
-        static readonly double[][] BrickMortar = { C("b8b0a2"), C("c9c0aa"), C("a9a395"), C("a8a196"), C("bdb3a0"), C("b2a99a"), C("c7bea8"), C("a9a296") };
+            C("6f4136"), C("ad946a"), C("8c7655"),
+            C("c3a982"), C("57504c"), C("8e4c3c") };    // G8.8a: 8 pale buff new-build, 9 charcoal, 10 red-brown new-build    // G8.6a shade 1: 5 plum-brown mansion brick, 6 yellow stock (Flemish), 7 buff estate brick
+        static readonly double[][] BrickMortar = { C("b8b0a2"), C("c9c0aa"), C("a9a395"), C("a8a196"), C("bdb3a0"), C("b2a99a"), C("c7bea8"), C("a9a296"),
+            C("cfc6b4"), C("6a6662"), C("b9ae9e") };
 
         // ------------------------------------------------------------------ paint everything
         public static Atlas Paint(int atlas)
@@ -1194,6 +1215,7 @@ namespace LundunGreybox
 
         static void Curtain(ref Tx t, Op o, double lx, double ly, double w, double h, int gx, int gy)
         {
+            if (o.style == 5 || o.style == 6) { Home(ref t, o, lx, ly, w, h, gx, gy); return; }     // G8.8a
             // o.style: 0 blue glass, 1 green ribbon, 2 silver, 3 dark with fins, 4 lobby
             double[] tint = o.style == 1 ? new[] { 0.16, 0.26, 0.24 } : o.style == 2 ? new[] { 0.42, 0.45, 0.48 } : o.style == 3 ? new[] { 0.1, 0.11, 0.12 } : new[] { 0.14, 0.22, 0.32 };
             double spandrel = o.style == 1 ? 1.1 : o.style == 4 ? 0 : 0.9;
@@ -1239,6 +1261,45 @@ namespace LundunGreybox
                 if (slats) k = 0.3;                                                     // light through the blind
                 t.er = 0.78 * k; t.eg = 0.86 * k; t.eb = 0.95 * k;
                 if (o.style == 4) { t.er = 0.8; t.eg = 0.72; t.eb = 0.58; }
+            }
+        }
+
+        /// G8.8a: homes behind glass. 5: residential curtain wall (floor-to-ceiling, a thin slab edge, curtains drawn to
+        /// different widths, homes lit one by one in their own colours); 6: a winter garden (glazed balcony, plants).
+        static void Home(ref Tx t, Op o, double lx, double ly, double w, double h, int gx, int gy)
+        {
+            bool garden = o.style == 6;
+            double frameW = garden ? 0.06 : 0.04;
+            if (ly < 0.14) { Set(ref t, 0.72, 0.72, 0.7, 0.3); t.h = 1.5; return; }                    // the slab edge
+            if (lx < frameW || lx > w - frameW * 0.6 || ly > h - 0.05) { Set(ref t, 0.22, 0.23, 0.25, 0.6); return; }
+            if (garden && Math.Abs(ly - 1.1) < 0.03) { Set(ref t, 0.22, 0.23, 0.25, 0.6); return; }   // the transom at rail height
+            double fy = (ly - 0.14) / (h - 0.19);
+            double cloud = Fbm(gx, gy * 0.6, 160, 271);
+            double rk = 0.55 + 0.7 * cloud + 0.25 * fy;
+            double r = 0.17 * rk, g = 0.22 * rk, b = 0.27 * rk;
+            if (garden) { r = 0.2 * rk; g = 0.27 * rk; b = 0.25 * rk; }
+            // curtains: from each side, a different width per pane
+            double cw = (0.1 + 0.4 * R01(o.id, (int)(gx / (w * PxPerM)), 281)) * w;
+            bool drawn = R01(o.id, gx / 52, 283) < 0.55 && (lx < cw * 0.6 || lx > w - cw * 0.6);
+            if (drawn)
+            {
+                double[] c = Curtains[(int)(R01(o.id, gx / 52, 285) * Curtains.Length) % Curtains.Length];
+                double fold = 0.9 + 0.1 * Math.Sin(lx * 60);
+                r = c[0] * 0.7 * fold; g = c[1] * 0.7 * fold; b = c[2] * 0.7 * fold;
+            }
+            // plants in the winter gardens (and some balconies): dark leafy shapes low down
+            if (garden && ly < 1.1 + 0.4 * Value(gx / 9.0, 0, 1 << 20, 287) && Value(gx / 14.0, gy / 14.0, 1 << 20, 289) > 0.45)
+            { r = 0.12; g = 0.2; b = 0.1; }
+            Set(ref t, r, g, b, drawn ? 0.3 : 0.9);
+            // homes are lit one by one (each pane a room), mostly warm
+            bool lit = R01(gx / 51, o.id, 291) < 0.38;
+            if (lit)
+            {
+                double er = 0.55, eg = 0.5, eb = 0.42;
+                LitTint(o.id * 31 + gx / 51, lx, ly, w, h, ref er, ref eg, ref eb);
+                double k = drawn ? 0.55 : 1;
+                if (garden && ly < 1.2) k *= 0.6;
+                t.er = er * k; t.eg = eg * k; t.eb = eb * k;
             }
         }
 
@@ -1974,6 +2035,151 @@ namespace LundunGreybox
             }
             L.Add(ShopRow(B_EstShop, true));
             RailDefs(L);
+            return L;
+        }
+
+        // ================================================================== atlas C (G8.8a): modern London
+        static readonly string[] Cafes = { "GRIND & CO", "OAT & ABOUT", "BEAN THERE", "FLAT WHITE", "THE DAILY GRIND", "BREW LAB", "CRUMB", "SIP" };
+        static readonly double[][] Accent5 = { C("2f6d6d"), C("b8643a"), C("c9a23a"), C("4a5a7a"), C("7a3a3a") };     // teal, terracotta, mustard, slate blue, oxblood
+        static readonly double[][] Curtains = { C("d9d2c4"), C("bfb6a6"), C("8a8f96"), C("6b5a4a"), C("c8c2b0"), C("3e4652") };
+
+        static List<Facade> DefsC()
+        {
+            List<Facade> L = new List<Facade>();
+            double[] slab = C("c9c4ba"), dark = C("2a2c2f"), bronze = C("6e5638"), zinc = C("6b7076");
+            // new-build brick: floor-to-ceiling windows in deep reveals, dark frames, a Juliet rail on some, a pale slab edge
+            // at each floor (one 3.2 m bay per unit)
+            int[] rows = { C_NewBuff, C_NewRed, C_NewGrey }; int[] pals = { 8, 10, 9 };
+            for (int v = 0; v < 3; v++)
+            {
+                int row = rows[v];
+                Facade f = new Facade { row = row, wall = 'K', brick = pals[v] };
+                f.layout = u =>
+                {
+                    List<Op> o = new List<Op> { Box('B', 0, 3.2, 0, 0.22, slab) };
+                    if (u % 5 == 4) { o.Add(Win(0.9, 2.3, 0.75, 2.6, 7, Id(row, u, 0), 0, false, 0.22, 0.4)); return o; }           // a smaller bedroom window
+                    Op w = Win(0.55, 2.65, 0.25, 2.7, 7, Id(row, u, 0), 0, false, 0.22, 0.42);
+                    w.rail = u % 2 == 0;                                                                                         // Juliet balcony
+                    o.Add(w);
+                    return o;
+                };
+                L.Add(f);
+            }
+            // loggias: a recessed balcony (dark, glass door at the back, glass balustrade) beside a window, two bays a unit
+            for (int v = 0; v < 2; v++)
+            {
+                int row = v == 0 ? C_LoggiaBuff : C_LoggiaRed;
+                Facade f = new Facade { row = row, wall = 'K', brick = v == 0 ? 8 : 10 };
+                f.layout = u =>
+                {
+                    List<Op> o = new List<Op> { Box('B', 0, 6.4, 0, 0.22, slab) };
+                    o.Add(new Op { k = 'R', x0 = 0.35, x1 = 3.05, y0 = 0.22, y1 = 2.85, id = Id(row, u, 0), lit = 0 });
+                    o.Add(Win(0.75, 2.65, 0.25, 2.6, 7, Id(row, u, 1), 0, false, 0.2, 0.45));                                   // the door at the back
+                    o.Add(Box('P', 0.35, 3.05, 0.22, 1.25, C("5d6f78"), 1));                                                     // glass balustrade
+                    o.Add(Box('B', 0.35, 3.05, 1.2, 1.27, dark));                                                               // its handrail
+                    o.Add(Win(3.75, 5.85, 0.25, 2.7, 7, Id(row, u, 2), 0, false, 0.22, 0.4));
+                    return o;
+                };
+                L.Add(f);
+            }
+            // cladding for the set-back top floors: bronze with fins, and standing-seam zinc
+            L.Add(new Facade
+            {
+                row = C_CladBronze, wall = 'E', r = bronze[0], g = bronze[1], b = bronze[2],
+                layout = u => new List<Op> { Win(0.1, 1.38, 0.15, 2.85, 7, Id(C_CladBronze, u, 0), 0, false, 0.15, 0.45), Box('I', 1.42, 1.6, 0, 3.15, C("4e3c26")) }
+            });
+            L.Add(new Facade
+            {
+                row = C_CladZinc, wall = 'E', r = zinc[0], g = zinc[1], b = zinc[2],
+                layout = u => new List<Op> { Box('I', 0.0, 0.03, 0, 3.15, C("50555b")), Box('I', 0.8, 0.83, 0, 3.15, C("50555b")), Win(0.2, 1.4, 0.2, 2.8, 7, Id(C_CladZinc, u, 0), 0, false, 0.18, 0.45) }
+            });
+            // the new-build ground floor (4.5 m, 8 m units): a residents' lobby, a café, the bike store, the bin store
+            {
+                Facade f = new Facade { row = C_NewGf, wall = 'K', brick = 9, dirt = true };
+                f.layout = u =>
+                {
+                    List<Op> o = new List<Op> { Box('B', 0, 8, 4.15, 4.5, slab) };
+                    switch (u % 4)
+                    {
+                        case 0:
+                            for (int k = 0; k < 3; k++) o.Add(new Op { k = 'C', x0 = 0.6 + k * 1.8, x1 = 2.4 + k * 1.8, y0 = 0, y1 = 3.9, style = 4, id = Id(C_NewGf, u, k) });
+                            o.Add(Box('X', 6.0, 7.6, 2.6, 3.0, dark)); o[o.Count - 1].text = "RESIDENTS";
+                            break;
+                        case 1:
+                            {
+                                Op shop = new Op { k = 'S', x0 = 0.4, x1 = 7.6, y0 = 0, y1 = 3.4, style = 2, id = Id(C_NewGf, u, 0), lit = 0.7 };
+                                o.Add(shop);
+                                Op fa = Box('X', 0.4, 7.6, 3.5, 4.05, Accent5[(u / 4) % 5]); fa.text = Cafes[(u / 4 + u) % Cafes.Length]; o.Add(fa);
+                                break;
+                            }
+                        case 2:
+                            o.Add(Box('L', 0.6, 3.6, 0, 2.6, C("3f4448")));                                                    // bike store louvres
+                            o.Add(Box('D', 4.4, 5.6, 0, 2.4, C("3f4448"), 2));
+                            o.Add(Win(6.0, 7.5, 1.0, 3.6, 7, Id(C_NewGf, u, 1), 0, false, 0.2, 0.35));
+                            break;
+                        default:
+                            o.Add(Win(0.5, 3.4, 0.3, 3.7, 7, Id(C_NewGf, u, 2), 0, false, 0.2, 0.5));
+                            o.Add(Box('L', 4.2, 7.4, 0, 2.4, C("5a5f62")));                                                    // bin store
+                            break;
+                    }
+                    return o;
+                };
+                L.Add(f);
+            }
+            // residential glass: floor-to-ceiling, curtains rather than blinds, homes lit one by one
+            L.Add(new Facade { row = C_ResiGlass, wall = 'G', layout = u => new List<Op> { new Op { k = 'C', x0 = 0, x1 = 1.6, y0 = 0, y1 = 3.15, style = 5, id = u + 200 } } });
+            // pale panel cladding with punched windows and a coloured panel here and there
+            {
+                Facade f = new Facade { row = C_ResiPanel, wall = 'E', r = 0.86, g = 0.85, b = 0.81 };
+                f.layout = u =>
+                {
+                    List<Op> o = new List<Op> { Box('B', 0, 3.2, 0, 0.04, C("b9b8b2")), Box('B', 1.59, 1.61, 0, 3.15, C("c4c3bd")) };
+                    o.Add(Win(0.45, 2.45, 0.2, 2.75, 7, Id(C_ResiPanel, u, 0), 0, false, 0.25, 0.42));
+                    if (u % 3 == 1) o.Add(Box('P', 2.6, 3.1, 0.2, 2.75, Accent5[u % 5]));
+                    return o;
+                };
+                L.Add(f);
+            }
+            // winter gardens: glazed balconies with plants
+            L.Add(new Facade { row = C_WinterGarden, wall = 'G', layout = u => new List<Op> { new Op { k = 'C', x0 = 0, x1 = 3.2, y0 = 0, y1 = 3.15, style = 6, id = u + 300 } } });
+            // glass balcony fronts (1.1 m): tinted glass panels, a steel top rail
+            {
+                Facade f = new Facade { row = C_GlassBalcony, wall = 'N' };
+                f.layout = u => new List<Op> { Box('P', 0.03, 5.30, 0.0, 1.0, C("4f6670"), 1), Box('B', 0, 5.334, 1.0, 1.1, C("3a3d40")), Box('I', 2.65, 2.69, 0, 1.0, C("3a3d40")) };
+                L.Add(f);
+            }
+            // council towers, refurbished: new rainscreen cladding over the old panels, coloured panels by the windows,
+            // white uPVC windows; B: grey and darker, with enclosed balconies
+            for (int v = 0; v < 2; v++)
+            {
+                int row = v == 0 ? C_Council : C_CouncilB, vv = v;
+                Facade f = new Facade { row = row, wall = 'E', r = vv == 0 ? 0.8 : 0.58, g = vv == 0 ? 0.79 : 0.59, b = vv == 0 ? 0.75 : 0.6 };
+                f.layout = u =>
+                {
+                    List<Op> o = new List<Op> { Box('B', 0, 4, 0, 0.12, C("8c8a84")) };
+                    if (u % 2 == 0)
+                    {
+                        o.Add(Win(0.4, 2.7, 0.85, 2.45, 3, Id(row, u, 0), 0, false, 0.92, 0.45));
+                        o.Add(Box('P', 2.95, 3.65, 0.2, 2.75, Accent5[(u / 2 + vv * 2) % 5]));
+                    }
+                    else
+                    {
+                        if (vv == 1) o.Add(new Op { k = 'C', x0 = 0.25, x1 = 3.75, y0 = 0.1, y1 = 2.7, style = 6, id = Id(row, u, 1) });
+                        else
+                        {
+                            o.Add(new Op { k = 'R', x0 = 0.25, x1 = 3.75, y0 = 0.1, y1 = 2.75, id = Id(row, u, 2), lit = 0.3 });
+                            o.Add(Win(0.8, 2.6, 0.12, 2.4, 3, Id(row, u, 3), 0, false, 0.92, 0.4));
+                            o.Add(Box('P', 0.25, 3.75, 0.1, 1.1, Accent5[(u + 1) % 5], 0));
+                        }
+                    }
+                    return o;
+                };
+                L.Add(f);
+            }
+            // plain brick walls (party walls, parapets): two shades in 16 m halves like the others
+            L.Add(new Facade { row = C_PlainBuff, wall = 'K', brick = 8 });
+            L.Add(new Facade { row = C_PlainRed, wall = 'K', brick = 10 });
+            L.Add(new Facade { row = C_PlainGrey, wall = 'K', brick = 9 });
             return L;
         }
 

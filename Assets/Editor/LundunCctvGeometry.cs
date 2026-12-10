@@ -188,8 +188,8 @@ namespace LundunGreybox
                 KitPlan p = KitPlanFor(b);
                 if (p == null) continue;
                 string dist = b.district;
-                bool estate = p.type == KitType.Deck || p.type == KitType.Maisonette || p.type == KitType.EstTower || p.type == KitType.EstParade;
-                bool office = p.type == KitType.Tower || p.type == KitType.Office;
+                bool estate = p.type == KitType.Deck || p.type == KitType.Maisonette || p.type == KitType.EstTower || p.type == KitType.EstParade || p.type == KitType.CouncilTower;
+                bool office = p.type == KitType.Tower || p.type == KitType.Office || p.type == KitType.ResiTower || p.type == KitType.NewBuild;
                 bool grand = dist == "D_KINGSMERE" && (p.type == KitType.Civic || p.type == KitType.Mansion || p.type == KitType.Stucco || p.type == KitType.DeptStore);
                 double roll = crng.NextDouble(), broke = crng.NextDouble(), how = crng.NextDouble(), signRoll = crng.NextDouble();
                 if (estate)
