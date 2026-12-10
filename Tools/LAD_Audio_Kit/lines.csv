@@ -260,3 +260,19 @@ Radio/Feed/Crime/CARTHEFT_2,DISPATCH,Theft of a motor vehicle in progress in,"di
 Radio/Feed/Pursuit/LEVEL_1,DISPATCH,"Suspect still at large, upgrading the response in","dispatcher, urgent; the district follows",All units.,Peckham.
 Radio/Feed/Pursuit/LEVEL_2,DISPATCH,"Escalating, further units requested to","dispatcher, urgent; the district follows",All units.,Peckham.
 Radio/Feed/Pursuit/LEVEL_3,DISPATCH,"Situation worsening, all available units to","dispatcher, urgent; the district follows",All units.,Peckham.
+Sfx/Dogs/BARK_BIG_1,SFX,"A single deep bark from a large guard dog, close, dry, no reverb",0.7,,
+Sfx/Dogs/BARK_BIG_2,SFX,"One loud aggressive bark from a big German shepherd, close up, no echo",0.7,,
+Sfx/Dogs/BARK_BIG_3,SFX,"A gruff single woof from a large dog, outdoors street, close",0.6,,
+Sfx/Dogs/BARK_MID_1,SFX,"A single sharp bark from a medium sized dog, close, dry",0.5,,
+Sfx/Dogs/BARK_MID_2,SFX,"One excited bark from a spaniel, close up, no reverb",0.5,,
+Sfx/Dogs/BARK_MID_3,SFX,"A short alert bark from a staffordshire bull terrier, close",0.5,,
+Sfx/Dogs/BARK_SMALL_1,SFX,"A single high yappy bark from a small terrier, close, dry",0.5,,
+Sfx/Dogs/BARK_SMALL_2,SFX,"One shrill yap from a little dog, close up",0.5,,
+Sfx/Dogs/GROWL_1,SFX,"A low menacing growl from a big dog, close, about one second",1.2,,
+Sfx/Dogs/GROWL_2,SFX,"A deep warning snarl and growl from a guard dog, close",1.4,,
+Sfx/Dogs/YELP_1,SFX,"A dog yelping in pain once, short sharp yelp, close",0.6,,
+Sfx/Dogs/YELP_2,SFX,"A hurt dog giving two quick high yelps, close",0.8,,
+Sfx/Dogs/WHINE_1,SFX,"A dog whining softly, worried, close",1.2,,
+Sfx/Dogs/WHINE_2,SFX,"A scared dog whimpering, short, close",1.0,,
+Sfx/Dogs/SNIFF_1,SFX,"A dog sniffing rapidly at the ground, close up, short",0.8,,
+Sfx/Dogs/SNIFF_2,SFX,"A sniffer dog sniffing a person's bag eagerly, close",1.0,,

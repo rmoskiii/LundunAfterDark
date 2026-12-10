@@ -13,15 +13,18 @@ Your API key is read from the ELEVENLABS_API_KEY environment variable and never 
   python3 make_audio.py --project ~/path/to/LundunAfterDark --only barks             (all 104 people's lines)
   python3 make_audio.py --project ~/path/to/LundunAfterDark --only feed --trim       (the police dispatcher)
   python3 make_audio.py --project ~/path/to/LundunAfterDark --file Barks/PANIC_F1_A --force   (redo one line)
+  python3 make_audio.py --project ~/path/to/LundunAfterDark --only dogs --trim       (G8.7a: dog sounds, ElevenLabs
+                                                                                      Sound Effects; the key needs that permission)
 
 Files that already exist are skipped (so you can stop and carry on), unless --force.
 """
 import argparse, csv, json, os, shutil, subprocess, sys, time, urllib.request, urllib.error
 
 API = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128"
+SFX_API = "https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128"     # G8.7a: role SFX rows
 HERE = os.path.dirname(os.path.abspath(__file__))
 GROUPS = {"barks": "Barks/", "radio": "Radio/LundunTalk/", "talk": "Radio/LundunTalk/", "idents": ("Radio/Southside/", "Radio/Blockwork/"),
-          "feed": "Radio/Feed/", "all": ""}
+          "feed": "Radio/Feed/", "dogs": "Sfx/Dogs/", "all": ""}
 
 
 def load():
@@ -118,8 +121,11 @@ def main():
         todo.append((l, out))
     if a.limit:
         todo = todo[:a.limit]
-    missing = sorted({l["role"] for l, _ in todo if not roles.get(l["role"], {}).get("voice_id")})
-    chars = sum(len(say_as(l["text"], table)) for l, _ in todo)
+    missing = sorted({l["role"] for l, _ in todo if l["role"] != "SFX" and not roles.get(l["role"], {}).get("voice_id")})
+    chars = sum(len(say_as(l["text"], table)) for l, _ in todo if l["role"] != "SFX")
+    sfx = sum(1 for l, _ in todo if l["role"] == "SFX")
+    if sfx:
+        print("%d of them are sound effects (ElevenLabs Sound Effects, billed by the sound, not by characters)." % sfx)
     print("%d file(s) to make, about %d characters." % (len(todo), chars))
     if missing:
         raise SystemExit("No voice_id in voices.json for: %s. Paste the Voice IDs first." % ", ".join(missing))
@@ -135,9 +141,15 @@ def main():
     if not a.yes and input("Go ahead? [y/N] ").strip().lower() != "y":
         return
     for i, (l, out) in enumerate(todo, 1):
-        role = roles[l["role"]]
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        audio = call(role["voice_id"], body(l, role, table), key, a.api_url)
+        if l["role"] == "SFX":                                                 # a sound effect: the text describes it
+            payload = {"text": l["text"], "prompt_influence": 0.55}
+            if l["direction"].strip():
+                payload["duration_seconds"] = float(l["direction"])
+            audio = call("", payload, key, a.api_url or SFX_API)
+        else:
+            role = roles[l["role"]]
+            audio = call(role["voice_id"], body(l, role, table), key, a.api_url)
         with open(out, "wb") as f:
             f.write(audio)
         if a.trim:

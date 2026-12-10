@@ -389,6 +389,7 @@ public class LundunFuelStation : MonoBehaviour
         PlayerHealth player = PlayerHealth.Instance;
         if (player != null && player.OnFoot) player.TakeDamage(BlastDamage * 0.6f * Falloff(player.Body.position, centre, radius));
 
+        LundunDogs.Bang(centre, radius);                                     // G8.7a: dogs nearby
         Fireball(centre, scale);
         StartCoroutine(Flash(centre, scale));
         if (bang != null)

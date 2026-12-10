@@ -37,6 +37,7 @@ public class LundunBreakable : MonoBehaviour
     {
         if (c == null) return;
         LundunFuelStation.HitAt(c, point);                                   // G8.5b: a fuel pump shot
+        LundunDog.HitAt(c, point);                                           // G8.7a: a dog (it yelps and limps off)
         LundunBreakable b = c.GetComponentInParent<LundunBreakable>();
         if (b != null) b.Break(point, dir.normalized * 3f);
     }
