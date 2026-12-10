@@ -36,6 +36,7 @@ public class LundunBreakable : MonoBehaviour
     public static void HitAt(Collider c, Vector3 point, Vector3 dir)
     {
         if (c == null) return;
+        LundunFuelStation.HitAt(c, point);                                   // G8.5b: a fuel pump shot
         LundunBreakable b = c.GetComponentInParent<LundunBreakable>();
         if (b != null) b.Break(point, dir.normalized * 3f);
     }

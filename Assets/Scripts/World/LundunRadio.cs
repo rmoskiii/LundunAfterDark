@@ -44,7 +44,7 @@ public class LundunRadio : MonoBehaviour
     }
 
     [Header("Levels")]
-    [SerializeField] private float stationLevel = 0.55f;      // under the engine
+    [SerializeField] private float stationLevel = 0.3f;       // under the engine (G8.5b: was 0.55, too loud)
     [SerializeField] private float missionLevel = 0.6f;       // × while a mission runs, so calls and toasts stay clear
     [SerializeField] private float fadeTime = 0.3f;
 

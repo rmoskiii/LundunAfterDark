@@ -28,6 +28,18 @@ public class VehicleHealth : MonoBehaviour
     /// V4a: crash sparks and bits use the same particle materials as the fire and smoke.
     public Material FireMaterial => fireMaterial;
     public Material SmokeMaterial => smokeMaterial;
+    /// G8.5b: the bang, for other things that blow up (the fuel stations).
+    public AudioClip ExplosionSound => explosionSound;
+    /// G8.5b: any car blowing up (where, how far it reaches): fuel stations nearby go up too.
+    public static event System.Action<Vector3, float> Exploded;
+
+    /// G8.5b: blow up now, no fuse (a fuel station going up around it).
+    public void ExplodeNow()
+    {
+        if (IsWrecked) return;
+        if (!IsBurning) { IsBurning = true; Current = 0f; }
+        Explode();
+    }
 
     private Rigidbody rb;
     private CarController car;
@@ -146,6 +158,8 @@ public class VehicleHealth : MonoBehaviour
 
         if (smoke == null) smoke = MakeParticles("Smoke", smokeMaterial, new Color(0.1f, 0.1f, 0.1f, 0.7f), 1.8f, 4f, 2.5f, 15f);
         if (fire != null) fire.Stop();
+
+        try { Exploded?.Invoke(centre, explosionRadius); } catch (System.Exception e) { Debug.LogException(e); }   // G8.5b
 
         // Blowing up a police car is a serious crime. Wrecks get cleared so fresh units can come.
         if (GetComponent<PoliceAI>() != null)

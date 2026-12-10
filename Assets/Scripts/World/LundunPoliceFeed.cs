@@ -24,7 +24,7 @@ using UnityEngine;
 public class LundunPoliceFeed : MonoBehaviour
 {
     [SerializeField] private float duckLevel = 0.2f;            // −14 dB; changed only with approval after the iPhone test
-    [SerializeField] private float scannerLevel = 0.9f;
+    [SerializeField] private float scannerLevel = 0.7f;       // G8.5b: was 0.9, a touch too loud
     [SerializeField] private string state;
 
     public const string ScannerKey = "LundunScanner";             // G8.2c: Settings → POLICE SCANNER (1 on, 0 off)

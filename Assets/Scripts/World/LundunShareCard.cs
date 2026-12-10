@@ -12,8 +12,9 @@ using UnityEngine.UI;
 ///   WASTED    a chase that ended WASTED, or a WASTED with no chase
 ///   BUSTED    likewise
 /// Only SETTLED incidents (LundunIncidents.Eligible): never from a failed, retried, quit or abandoned mission attempt.
-/// The card: the CCTV still from G8.1b drawn through the same CCTV shader as the replays (or a branded backdrop when
-/// there's no footage), the headline in the game's colours, the street and district, the stars, the chase time, the
+/// The card: the CCTV still from G8.1b drawn through the same CCTV shader as the replays. G8.5b: with no footage, the
+/// game's own view of the moment (LundunMomentShot), else Resources/ShareFallback (the website's image, if it's been
+/// added), else the branded backdrop. The headline in the game's colours, the street and district, the stars, the chase time, the
 /// game-clock time, one or two facts, and LUNDUN AFTER DARK · lundunafterdark.com.
 /// Nothing is drawn until SHARE is tapped: then an offscreen canvas is rendered once into an image by its own camera
 /// (far below the city, seen by no other camera), saved as a PNG in the app's temporary folder, attached to the
@@ -276,6 +277,7 @@ public class LundunShareCard : MonoBehaviour
         object o; LundunCctvStill still = null;
         if (LundunIncidents.TryGetSettled(r.id, "still", out o)) still = o as LundunCctvStill;
         Texture shot = still != null ? still.Texture : null;
+        Texture moment = shot == null ? Moment(r.id) : null;                     // G8.5b
         Img(canvas, "FrameEdge", new Color(1f, 1f, 1f, 0.18f), 0f, fy + 6f, fw + 12f, fh + 12f, layer, false);
         if (shot != null)
         {
@@ -288,6 +290,21 @@ public class LundunShareCard : MonoBehaviour
             Txt(canvas, camText, 30f, Color.white, -fw * 0.5f + 40f + 180f, fy - 26f, 360f, 44f, font, layer, 4f, FontStyles.Normal, TextAlignmentOptions.Left);
             Txt(canvas, Clock(still.Hour) + "   REC", 30f, Color.white, fw * 0.5f - 40f - 180f, fy - 26f, 360f, 44f, font, layer, 4f, FontStyles.Normal, TextAlignmentOptions.Right);
             Txt(canvas, "<< PLAYBACK", 26f, new Color(1f, 1f, 1f, 0.85f), -fw * 0.5f + 40f + 180f, fy - fh + 60f, 360f, 40f, font, layer, 4f, FontStyles.Normal, TextAlignmentOptions.Left);
+        }
+        else if (moment != null)
+        {
+            // G8.5b: no camera had him, so the moment itself, in full colour, marked OFF CAMERA
+            RawImage ri = NewRaw(canvas, "Moment", 0f, fy, fw, fh, layer);
+            Texture pic = moment;
+            ri.texture = pic;
+            if (pic.width > 0 && pic.height > 0)
+            {
+                // fill the 16:9 frame, cropping whichever way the picture is too big
+                float a = (float)pic.width / pic.height, want = fw / fh;
+                ri.uvRect = a > want ? new Rect((1f - want / a) * 0.5f, 0f, want / a, 1f) : new Rect(0f, (1f - a / want) * 0.5f, 1f, a / want);
+            }
+            Img(canvas, "MomentTag", new Color(0f, 0f, 0f, 0.55f), -fw * 0.5f + 40f + 130f, fy - 32f, 260f, 52f, layer, false);
+            Txt(canvas, "OFF CAMERA", 28f, Amber, -fw * 0.5f + 40f + 130f, fy - 32f, 260f, 52f, font, layer, 8f, FontStyles.Bold);
         }
         else
         {
@@ -347,6 +364,20 @@ public class LundunShareCard : MonoBehaviour
         if (f.Count < 2 && r.onCctv) f.Add(r.identified ? "IDENTIFIED ON CCTV" : "FACE NOT CLEAR ON CCTV");
         if (f.Count > 2) f.RemoveRange(2, f.Count - 2);
         return string.Join("   ·   ", f.ToArray());
+    }
+
+    /// G8.5b: the picture for a card with no CCTV footage: the moment (LundunMomentShot), else the website's image if
+    /// it's been added as Resources/ShareFallback, else nothing (the branded backdrop).
+    static Texture Moment(string id)
+    {
+        object o;
+        if (LundunIncidents.TryGetSettled(id, "shot", out o))
+        {
+            Texture t = o as Texture;
+            if (t != null) return t;
+        }
+        Texture2D fallback = Resources.Load<Texture2D>("ShareFallback");
+        return fallback != null ? fallback : null;
     }
 
     static string Clock(float hour)
