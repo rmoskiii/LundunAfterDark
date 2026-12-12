@@ -10,6 +10,9 @@ using UnityEngine.AI;
 ///             already riding along a road; they only appear where the camera can't see, and are put away once
 ///             they're well away (or a crashed one's out of sight)
 /// They count towards the pedestrian budget (they're people on bikes).
+/// G8.8a Pass 3: delivery riders too: the same riding, a bit quicker, on a darker bike, with an insulated delivery box
+/// on their back (SCOFF, GRUBR, DASHA, made up). Busiest at lunch (11:30–14) and in the evening (17:30–23), still a
+/// couple out till 1:30, none from 1:30 to 7 (times the phone's performance scale), never setting off from a dock.
 public class LundunCyclists : MonoBehaviour
 {
     public static LundunCyclists Instance { get; private set; }
@@ -20,7 +23,12 @@ public class LundunCyclists : MonoBehaviour
     private Transform holder;
     private float nextLook;
     private Mesh frame, wheel;
-    private Material mat;
+    private Material mat, courierMat;
+    private readonly HashSet<LundunCyclist> couriers = new HashSet<LundunCyclist>();
+    private static readonly string[] CourierNames = { "SCOFF", "GRUBR", "DASHA" };
+    private static readonly Color[] CourierColours = { new Color(0.07f, 0.64f, 0.63f), new Color(1f, 0.54f, 0f), new Color(0.91f, 0.09f, 0.23f) };
+    private Material[] boxMats;
+    private Mesh boxMesh;
 
     void Awake() { Instance = this; }
     void OnDestroy() { if (Instance == this) Instance = null; Active = 0; }
@@ -44,6 +52,19 @@ public class LundunCyclists : MonoBehaviour
         return Mathf.RoundToInt(n * scale);
     }
 
+    int WantedCouriers()
+    {
+        float h = LundunClock.Instance != null ? LundunClock.Instance.Hour : 22f;
+        int n;
+        if (h >= 11.5f && h < 14f) n = 2;                                   // lunch
+        else if (h >= 17.5f && h < 23f) n = 3;                              // tea
+        else if (h >= 23f || h < 1.5f) n = 2;                               // late night munchies
+        else if (h >= 7f) n = 1;
+        else n = 0;                                                         // 1:30 to 7
+        float scale = LundunPopulation.Instance != null ? LundunPopulation.Instance.Scale : 1f;
+        return Mathf.RoundToInt(n * scale);
+    }
+
     void Update()
     {
         if (Time.time < nextLook) return;
@@ -55,7 +76,8 @@ public class LundunCyclists : MonoBehaviour
 
         Vector3 james = LundunHomeless.JamesAt();
         Camera cam = Camera.main;
-        int riding = 0;
+        int riding = 0, delivering = 0;
+        couriers.RemoveWhere(x => x == null);
         for (int i = riders.Count - 1; i >= 0; i--)
         {
             LundunCyclist c = riders[i];
@@ -64,11 +86,14 @@ public class LundunCyclists : MonoBehaviour
             bool seen = cam != null && (LundunView.CanSee(cam, at) || (c.Person != null && LundunView.CanSee(cam, c.Person.position)));
             float d = Flat(at, james);
             bool done = (d > 200f || (c.Crashed && d > 60f) || (c.Stuck && d > 25f)) && !seen;
-            if (done) { Remove(c); riders.RemoveAt(i); continue; }
-            if (!c.Crashed) riding++;
+            if (done) { couriers.Remove(c); Remove(c); riders.RemoveAt(i); continue; }
+            if (c.Crashed) continue;
+            riding++;
+            if (couriers.Contains(c)) delivering++;
         }
         Active = riding;
-        if (riding < Wanted()) Spawn(nav.Graph, bikes, james, cam);
+        if (riding - delivering < Wanted()) Spawn(nav.Graph, bikes, james, cam, false);
+        else if (delivering < WantedCouriers()) Spawn(nav.Graph, bikes, james, cam, true);
     }
 
     void Remove(LundunCyclist c)
@@ -79,12 +104,12 @@ public class LundunCyclists : MonoBehaviour
     }
 
     /// A cyclist out of sight: setting off from a dock near James now and then, otherwise riding along a road.
-    void Spawn(LundunRoadGraph g, LundunBikes bikes, Vector3 james, Camera cam)
+    void Spawn(LundunRoadGraph g, LundunBikes bikes, Vector3 james, Camera cam, bool courier)
     {
         Vector3 pos = Vector3.zero, facing = Vector3.forward;
         int from = -1, to = -1;
         bool ok = false;
-        if (rng.NextDouble() < 0.4 && bikes.DockCount > 0)
+        if (!courier && rng.NextDouble() < 0.4 && bikes.DockCount > 0)
         {
             for (int tries = 0; tries < 6 && !ok; tries++)
             {
@@ -135,12 +160,54 @@ public class LundunCyclists : MonoBehaviour
         g2.transform.SetPositionAndRotation(pos + Vector3.up * 0.05f, Quaternion.LookRotation(facing));
         g2.AddComponent<CharacterController>();
         LundunBike bike = g2.AddComponent<LundunBike>();
-        bike.Build(frame, wheel, mat);
+        bike.Build(frame, wheel, courier ? CourierMat() : mat);
         int npc = LayerMask.NameToLayer("NPC");
         if (npc >= 0) g2.layer = npc;                                  // traffic still brakes for them (cars look for people too)
         LundunCyclist c = g2.AddComponent<LundunCyclist>();
-        c.Begin(g, from, to, person, (float)(rng.NextDouble() * 2.0 + 4.5));
+        c.Begin(g, from, to, person, courier ? (float)(rng.NextDouble() * 1.8 + 5.8) : (float)(rng.NextDouble() * 2.0 + 4.5));
         riders.Add(c);
+        if (courier) { couriers.Add(c); Backpack(person, rng.Next(CourierNames.Length)); }
+    }
+
+    /// The hire bike's material, darkened (a courier's own e-bike).
+    Material CourierMat()
+    {
+        if (courierMat != null) return courierMat;
+        courierMat = new Material(mat) { name = "CourierBike" };
+        Color c = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : mat.color;
+        Color dark = new Color(c.r * 0.28f, c.g * 0.28f, c.b * 0.3f, c.a);
+        if (courierMat.HasProperty("_BaseColor")) courierMat.SetColor("_BaseColor", dark);
+        courierMat.color = dark;
+        return courierMat;
+    }
+
+    /// The insulated box on a courier's back: the brand's colour with a white band round it, fixed to the chest bone
+    /// (so it leans with them, and stays on if they come off and get up).
+    void Backpack(GameObject person, int brand)
+    {
+        LundunStreetLook.Frame f;
+        Animator a = person.GetComponentInChildren<Animator>(true);
+        if (!LundunStreetLook.FindFrame(a != null ? a.gameObject : person, out f) || f.chest == null) return;
+        if (boxMesh == null)
+        {
+            LundunMeshKit k = new LundunMeshKit(2);
+            k.Box(0, new Vector3(0f, 0f, 0f), new Vector3(0.42f, 0.42f, 0.36f));
+            k.Box(1, new Vector3(0f, 0.08f, 0f), new Vector3(0.43f, 0.07f, 0.37f));            // the band
+            k.Box(1, new Vector3(0f, 0.23f, 0.02f), new Vector3(0.2f, 0.03f, 0.05f));          // the handle
+            boxMesh = k.Build("CourierBox");
+            boxMats = new Material[CourierNames.Length * 2];
+            for (int i = 0; i < CourierNames.Length; i++)
+            {
+                boxMats[i * 2] = LundunMeshKit.Mat("Box_" + CourierNames[i], CourierColours[i], 0.35f, Color.black);
+                boxMats[i * 2 + 1] = LundunMeshKit.Mat("BoxBand", new Color(0.95f, 0.95f, 0.93f), 0.3f, Color.black);
+            }
+        }
+        GameObject box = new GameObject("CourierBox_" + CourierNames[brand]);
+        box.transform.SetPositionAndRotation(f.chest.position - f.fwd * 0.3f + f.up * 0.06f, f.rot);
+        box.AddComponent<MeshFilter>().sharedMesh = boxMesh;
+        box.AddComponent<MeshRenderer>().sharedMaterials = new[] { boxMats[brand * 2], boxMats[brand * 2 + 1] };
+        box.transform.SetParent(f.chest, true);
+        box.layer = person.layer;
     }
 
     static Vector3 Dir(LundunRoadGraph g, int from, int to)

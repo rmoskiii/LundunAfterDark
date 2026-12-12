@@ -163,6 +163,7 @@ namespace LundunGreybox
             treeCrowns = new List<double[]>();      // G3: noted for the autumn (no random numbers drawn)
             occ = new List<double[]>();
             lampList = built.lamps;
+            shelterSpots.Clear(); craneSpots.Clear();          // G8.8a Pass 3: filled below, used by DressModernStreet
             blds = built.buildings;
             dpolys = new Dictionary<string, List<V2>>();
             foreach (LwPoly d in W.districts) dpolys[d.id] = Pts(d.polygon);
@@ -200,6 +201,7 @@ namespace LundunGreybox
             DressCctv();                            // V2d: CCTV on junctions, shops, estates, offices and doors (own random numbers, after everything)
             DressWallProps();                       // G8.6a Pass 2: dishes, air-con, alarms, window boxes, boards, pipes, roof props (own random numbers, after everything)
             DressCranes();                          // G8.6a Pass 2: tower cranes by the tall buildings (own random numbers, last)
+            DressModernStreet();                    // G8.8a Pass 3: EV chargers, ZEZ cameras, scooters, lockers, shelter ads, hoardings, coffee (own random numbers, last)
 
             foreach (MeshData m in new[] { mSolid, mCut, mGlow }) D.meshes.AddRange(Chunk(m));
             int v = 0; foreach (MeshData m in D.meshes) v += m.VertexCount;
@@ -307,6 +309,7 @@ namespace LundunGreybox
             ShopWindowArt.Paint(a);                 // V2c: six shop interiors (in the unused ends of the shelves above)
             CctvArt.Paint(a);                       // V2d: the two CCTV plates (likewise)
             WallPropsAtlas(a);                      // G8.6a Pass 2 (appended)
+            ModernStreetAtlas(a);                   // G8.8a Pass 3 (appended)
             return a;
         }
 
@@ -721,6 +724,7 @@ namespace LundunGreybox
                             if (clashLamp) continue;
                             // prefab opens to its -Z side: point +Z away from the road
                             Prefab("BusStop", pos, PaveY, left);
+                            shelterSpots.Add(new[] { pos.x, pos.z, left.x, left.z });          // G8.8a Pass 3: its lit advert
                             V2 f = left; V2 along = f.Left;
                             Collider("BusShelter", pos + f * 0.45, along, 3.8, 0.9, PaveY, PaveY + 2.5);
                             Claim(pos, 2.6); Claim(pos - left * 1.2 - along * 2.5, 0.8);
@@ -937,6 +941,7 @@ namespace LundunGreybox
                     if (dist == "D_GILMOR") gilShops++;
                     string[] shop = list[drng.Next(list.Length)];
                     shop = StoryShopName(list, shop, uc, b, u);                  // S3: one LAGOS FOODS, one FADEZ BARBERS (no random numbers)
+                    if (!IsLagosUnit(b, u)) shop = CoffeeFor(shop, uc, dist);    // G8.8a Pass 3: more coffee shops (no random numbers)
                     bool shut = dist == "D_PECKAM" && drng.NextDouble() < 0.22;
                     if (IsLagosUnit(b, u))                                       // S3: rolled as before, built by DressLagos
                     {

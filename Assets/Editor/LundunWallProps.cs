@@ -471,7 +471,7 @@ namespace LundunGreybox
                     int t0 = Tris();
                     Crane(site, new V2(Math.Sin(yaw), Math.Cos(yaw)), jib, 38 + cr.Next(10));
                     D.Count("triangles: cranes", Tris() - t0);
-                    sites.Add(site); need--; made++;
+                    sites.Add(site); craneSpots.Add(site); need--; made++;
                     D.Count("tower cranes");
                     if (D.log != null) D.log.Add(string.Format("  crane at {0:F0}, {1:F0} ({2}), jib at {3:F0} m", site.x, site.z, b.district, jib));
                 }
