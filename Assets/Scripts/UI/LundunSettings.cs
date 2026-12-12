@@ -44,7 +44,7 @@ public partial class LundunSettings : MonoBehaviour
         aimSpeed = Mathf.Clamp(PlayerPrefs.GetFloat(AimKey, 0.65f), AimMin, AimMax);
         assistLevel = Mathf.Clamp(PlayerPrefs.GetInt(AssistKey, 2), 0, 3);
         autoFire = PlayerPrefs.GetInt(AutoKey, 0) == 1;
-        testLoadout = PlayerPrefs.GetInt(LoadoutKey, 1) == 1;
+        testLoadout = PlayerPrefs.GetInt(LoadoutKey, 0) == 1;           // G9a: NORMAL unless you pick TEST
     }
 
     /// G2: TEST = every weapon and unlimited spare ammo; NORMAL = fists + pistol and what you pick up, ammo runs out.
@@ -155,7 +155,7 @@ public partial class LundunSettings : MonoBehaviour
         Time.timeScale = 0f;
         AudioListener.pause = true;
         menu.SetActive(true);
-        if (switchLabel != null) switchLabel.text = LundunMissions.Running ? "QUIT MISSION" : LundunGame.IsStory ? "SWITCH TO FREE ROAM" : "SWITCH TO STORY";   // S1
+        if (switchLabel != null) switchLabel.text = LundunMissions.Running ? "QUIT MISSION" : "NEW GAME";   // S1; G9a: no modes to switch
         FitPanel();
         if (fpsNote != null) fpsNote.text = FpsNoteText();
         if (crewTab != null && crewTab.activeSelf) RefreshCrew();                    // S5
@@ -244,7 +244,7 @@ public partial class LundunSettings : MonoBehaviour
 
     void SetLoadout(int i)
     {
-        if (LundunGame.IsStory) return;                     // S0: not in Story
+        if (!Debug.isDebugBuild) return;                    // G9a: development builds only
         testLoadout = i == 0; PlayerPrefs.SetInt(LoadoutKey, testLoadout ? 1 : 0); PlayerPrefs.Save();
         if (LundunWeapons.Instance != null) LundunWeapons.Instance.SetTestMode(testLoadout);
         RefreshButtons();
@@ -412,15 +412,10 @@ public partial class LundunSettings : MonoBehaviour
         aimValue = Stepper(ct, "AIM SPEED", StepAim, ref y);
         Row(ct, "AIM ASSIST", "assist", new[] { "OFF", "LIGHT", "STANDARD", "STRONG" }, SetAssist, ref y);
         Row(ct, "FIRE", "fire", new[] { "MANUAL", "AUTO" }, SetFire, ref y);
-        if (LundunGame.IsStory)
-        {
-            // S0: Story always uses the weapons you've earned or found (Free Roam keeps the LOADOUT choice)
-            Label(ct, "LOADOUT", y);
-            Note(ct, "STORY: the weapons you've earned or found, with real ammo.", ref y);
-            y -= RowGap - 50f;
-        }
-        else Row(ct, "LOADOUT", "loadout", new[] { "TEST", "NORMAL" }, SetLoadout, ref y);
-        Note(ct, "STEERING: PAD = slide your left thumb sideways, ARROWS = left/right buttons (both with GAS and BRAKE pedals), POINT = the joystick.  AUTO fires when the crosshair turns red.  TEST: every weapon, endless ammo.", ref y);
+        // G9a: the weapons you've earned, found or bought, with real ammo. Development builds (and the editor) can still
+        // switch to TEST (every weapon, endless ammo) for testing; release builds never show it.
+        if (Debug.isDebugBuild) Row(ct, "LOADOUT", "loadout", new[] { "TEST", "NORMAL" }, SetLoadout, ref y);
+        Note(ct, "STEERING: PAD = slide your left thumb sideways, ARROWS = left/right buttons (both with GAS and BRAKE pedals), POINT = the joystick.  AUTO fires when the crosshair turns red." + (Debug.isDebugBuild ? "  TEST (development builds only): every weapon, endless ammo." : ""), ref y);
         y -= 40f;
         Row(ct, "GUIDE", "tutorial", new[] { "SHOW AGAIN" }, ShowTutorial, ref y);                     // v50
         controlsTab.SetActive(false);
@@ -451,8 +446,7 @@ public partial class LundunSettings : MonoBehaviour
         menu.SetActive(false);
     }
 
-    /// S0: SWITCH TO STORY / SWITCH TO FREE ROAM, beside RESUME. The story saves first, then the city reloads in the
-    /// other mode (S1: not during a mission).
+    /// S0: beside RESUME. G9a: NEW GAME (the start menu asks "start again?" first); S1: QUIT MISSION during a mission.
     private TextMeshProUGUI switchLabel;
 
     void SwitchButton(RectTransform panel)
@@ -469,12 +463,11 @@ public partial class LundunSettings : MonoBehaviour
             LundunHaptics.Light();
             // S1: during a mission this is QUIT MISSION (back to free roam in the story); switch modes after
             if (LundunMissions.Running) { Resume(); LundunMissions.Instance.Quit(); return; }
-            IsOpen = false;
-            menu.SetActive(false);
-            LundunGame.Play(story ? LundunGame.Mode.FreeRoam : LundunGame.Mode.Story, false);
+            Resume();
+            LundunStoryUI.AskNewGame();
         });
         sw.gameObject.AddComponent<LundunPressFX>();
-        switchLabel = Text(sw, story ? "SWITCH TO FREE ROAM" : "SWITCH TO STORY", 28, Color.white); Stretch(switchLabel.rectTransform); switchLabel.characterSpacing = 4f;
+        switchLabel = Text(sw, "NEW GAME", 28, Color.white); Stretch(switchLabel.rectTransform); switchLabel.characterSpacing = 4f;
     }
 
     /// V3: who made what (the CC BY 4.0 models must be credited, with the licence and what was changed).

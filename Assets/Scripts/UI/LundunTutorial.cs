@@ -57,6 +57,7 @@ public class LundunTutorial : MonoBehaviour
         string key = LundunGame.IsStory ? StoryKey : FreeKey;
         bool fresh = PlayerPrefs.GetInt(key, 0) == 0;
         if (LundunGame.IsStory && LundunStory.Data != null && LundunStory.Data.missionsDone > 0) fresh = false;   // already playing
+        if (LundunGame.IsStory && !LundunStory.Exists) fresh = false;           // G9a: still on the START screen (it runs once the game begins)
         if (fresh) { wanted = true; startAt = Time.unscaledTime + 3f; }
     }
 

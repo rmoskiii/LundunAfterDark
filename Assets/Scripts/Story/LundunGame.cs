@@ -5,7 +5,10 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-/// S0: which game you're playing.
+/// G9a ONE WORLD: there's one game now. The city always loads as the story (missions optional, in the open world);
+/// the start menu is START (first time) or CONTINUE, NEW GAME is in the pause menu. Free Roam's code paths below are
+/// kept but only a test scene that isn't in the build still plays in them.
+/// (Before G9a) S0: which game you're playing.
 ///   FREE ROAM the game as it has always been: every weapon (or the LOADOUT setting), no money, no story. Its saved
 ///            things (home safehouse, the clock, the gang areas you've found) stay in PlayerPrefs exactly as before.
 ///   STORY    the campaign: your own money, weapons and ammo, home safehouse, clock and map, all in a separate save file
@@ -21,6 +24,11 @@ public static class LundunGame
     public static bool IsStory { get { return Current == Mode.Story; } }
     /// The start menu shows once when the game launches (not after switching modes).
     public static bool ShowStartMenu { get; set; }
+    /// G9a: a brand-new game has just been started (set by Play, read once by LundunMissions: One Last Favour plays as
+    /// the tutorial).
+    public static bool NewGameJustStarted { get; set; }
+    /// G9a: what a new game starts with in the bank (so shops and scooters work from the first minute).
+    public const long StartMoney = 200;
     public static Mode LastPlayed { get { return (Mode)Mathf.Clamp(PlayerPrefs.GetInt(LastKey, 0), 0, 1); } }
     /// The city can be reloaded (it's in the build's scene list).
     public static bool CanSwitch { get { return SceneManager.GetActiveScene().buildIndex >= 0; } }
@@ -28,9 +36,8 @@ public static class LundunGame
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Boot()
     {
-        // the world loads in the mode you played last (the start menu can change it); a story only if there is one
-        Current = LastPlayed;
-        if (Current == Mode.Story && !LundunStory.Exists) Current = Mode.FreeRoam;
+        // G9a: always the story (one world). With no story yet, the start menu's START makes one.
+        Current = Mode.Story;
         ShowStartMenu = true;
         LundunStory.Forget();
     }
@@ -67,7 +74,7 @@ public static class LundunGame
         // keep what you had: the story saves, and Free Roam keeps its clock as it would on quitting
         if (LundunClock.Instance != null) LundunClock.Instance.Save();
         if (IsStory) LundunStory.Write();
-        if (newStory) LundunStory.Reset();
+        if (newStory) { LundunStory.Reset(); NewGameJustStarted = true; }
         Current = mode;
         PlayerPrefs.SetInt(LastKey, (int)mode); PlayerPrefs.Save();
         ShowStartMenu = false;
@@ -152,6 +159,7 @@ public static class LundunStory
     public static void Reset()
     {
         data = new LundunStoryData();
+        data.money = LundunGame.StartMoney;                // G9a: a little float to begin with
         LundunCharacters.SeedNewStory();                   // Phase 2: the character picked for it (James if none)
         dirty = true;
         WriteFile();
@@ -161,6 +169,7 @@ public static class LundunStory
     public static void Write()
     {
         if (!LundunGame.IsStory) return;
+        if (!Exists) return;                               // G9a: nothing's started yet (only START makes the file)
         LundunWeapons w = LundunWeapons.Instance;
         if (w != null)
         {

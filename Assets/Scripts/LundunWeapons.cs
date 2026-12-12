@@ -187,7 +187,7 @@ public class LundunWeapons : MonoBehaviour
         if (weapons == null || weapons.Length != 5) weapons = Defaults();
         for (int i = 0; i < weapons.Length; i++) { weapons[i].inMag = weapons[i].magazine; weapons[i].spare = weapons[i].reserve; }
         // G2: the pause-menu LOADOUT setting; S0: in Story it's always your own weapons and real ammo
-        testLoadout = LundunGame.IsStory ? false : LundunSettings.TestLoadout;
+        testLoadout = Debug.isDebugBuild && LundunSettings.TestLoadout;   // G9a: TEST only in development builds (never saved as owned)
         unlimitedReserve = testLoadout;
         UpdateOwned();
         cc = GetComponent<CharacterController>();
@@ -353,7 +353,7 @@ public class LundunWeapons : MonoBehaviour
     /// G2: switch between the test loadout and normal play.
     public void SetTestMode(bool on)
     {
-        if (LundunGame.IsStory) return;                   // S0: Story always uses your own weapons
+        if (!Debug.isDebugBuild) return;                  // G9a: development builds only
         testLoadout = on;
         unlimitedReserve = on;
         if (!on) foreach (Weapon w in weapons) { w.spare = w.reserve; w.inMag = Mathf.Min(w.inMag, w.magazine); }   // a fair, full start

@@ -46,7 +46,7 @@ public partial class LundunStoryUI
         TextMeshProUGUI title = Label(box, "CHOOSE YOUR CHARACTER", 60f, Color.white, TextAlignmentOptions.Center);
         title.characterSpacing = 12f;
         Place(title.rectTransform, new Vector2(0f, 425f), new Vector2(1600f, 76f));
-        TextMeshProUGUI sub = Label(box, story ? "STORY MODE" : "FREE ROAM", 26f, Dim, TextAlignmentOptions.Center);
+        TextMeshProUGUI sub = Label(box, story ? "NEW GAME" : "FREE ROAM", 26f, Dim, TextAlignmentOptions.Center);
         sub.characterSpacing = 12f;
         Place(sub.rectTransform, new Vector2(0f, 370f), new Vector2(1400f, 40f));
 
@@ -54,11 +54,13 @@ public partial class LundunStoryUI
         List<LundunCharacters.Def> chars = LundunCharacters.Selectable;
         picked = chars[0];
         pickedOutfit = LundunOutfits.DefaultId;
-        if (!story)
+        // G9a: a new game starts with the character and outfit last played: the story's, or (no story yet) the one picked
+        // for Free Roam before the modes were merged
         {
-            LundunCharacters.Def saved = LundunCharacters.SavedCharacter(mode);
+            LundunGame.Mode from = story && !LundunStory.Exists ? LundunGame.Mode.FreeRoam : mode;
+            LundunCharacters.Def saved = LundunCharacters.SavedCharacter(from);
             if (chars.Contains(saved)) picked = saved;
-            pickedOutfit = LundunCharacters.SavedOutfit(mode).id;
+            pickedOutfit = LundunCharacters.SavedOutfit(from).id;
         }
 
         // left: the 3D preview in a panel, his name and outfits under it
@@ -108,7 +110,7 @@ public partial class LundunStoryUI
         Place(selectNote.rectTransform, new Vector2(365f, -340f), new Vector2(700f, 34f));
 
         Button(box, "BACK", new Vector2(210f, -410f), new Vector2(290f, 92f), new Color(1f, 1f, 1f, 0.12f), CloseCharacterSelect);
-        Button(box, story ? "START STORY" : "PLAY", new Vector2(520f, -410f), new Vector2(290f, 92f), Accent, StartWithCharacter);
+        Button(box, story ? "START" : "PLAY", new Vector2(520f, -410f), new Vector2(290f, 92f), Accent, StartWithCharacter);
 
         Choose(picked, false);
         ChooseOutfit(pickedOutfit, false);

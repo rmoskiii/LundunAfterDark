@@ -4,8 +4,9 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// S0: the start menu, the money on the HUD (Story only) and the story's autosave. Added by LundunGame to the city.
-///   start menu  when the game launches: CONTINUE STORY (with your money and missions done), NEW STORY (asks first if
-///               there's a story to lose) and FREE ROAM (the game as it's always been). The one you played last is lit
+///   start menu  G9a ONE WORLD: when the game launches, one button: START the first time (choose your character, then
+///               One Last Favour plays as the tutorial), CONTINUE after that (with your money and missions done).
+///               NEW GAME is in the pause menu (asks first). No Free Roam / Story choice any more.
 ///   money       top right, under the weapon panel: "£12,450", with "+£500" in green or "−£100 Hospital bill" in red underneath for a moment
 ///               (editor and development builds: tap the money three times for £500 of test cash)
 ///   autosave    every 30 seconds, when you leave the app, and before switching modes
@@ -47,6 +48,7 @@ public partial class LundunStoryUI : MonoBehaviour
             if (GetComponent<LundunBackup>() == null) gameObject.AddComponent<LundunBackup>();      // S8 Marcus's backup call
             if (GetComponent<LundunPalaceWays>() == null) gameObject.AddComponent<LundunPalaceWays>(); // S9a the palace's weak points
             if (GetComponent<LundunPhone>() == null) gameObject.AddComponent<LundunPhone>();        // phone calls
+            if (GetComponent<LundunOneWorld>() == null) gameObject.AddComponent<LundunOneWorld>();  // G9a: skip tutorial, the city's yours, nudges
         }
         if (LundunGame.ShowStartMenu) OpenMenu();
     }
@@ -123,20 +125,25 @@ public partial class LundunStoryUI : MonoBehaviour
         Place(sub.rectTransform, new Vector2(0f, 250f), new Vector2(1400f, 50f));
 
         bool hasStory = LundunStory.Exists;
-        LundunGame.Mode last = LundunGame.LastPlayed;
-        float y = 120f;
         if (hasStory)
         {
             LundunStoryData d = LundunStory.Data;
-            Choice(root, "CONTINUE STORY", LundunWallet.Format(d.money) + " · " + d.missionsDone + " of 12 missions completed", y, last == LundunGame.Mode.Story,
+            Choice(root, "CONTINUE", LundunWallet.Format(d.money) + " · " + d.missionsDone + " of 12 story missions done", 40f, true,
                    () => Pick(LundunGame.Mode.Story, false));
-            y -= 150f;
         }
-        Choice(root, "NEW STORY", "Start a new journey through Lundun", y,
-               !hasStory && last == LundunGame.Mode.Story, () => { if (hasStory) Confirm(); else OpenCharacterSelect(LundunGame.Mode.Story); });
-        y -= 150f;
-        Choice(root, "FREE ROAM", "Explore the city. No missions. No limits.", y, last == LundunGame.Mode.FreeRoam,
-               () => OpenCharacterSelect(LundunGame.Mode.FreeRoam));     // Phase 3: Free Roam picks its own, every time
+        else
+            Choice(root, "START", "Lundun's yours. The story's there when you want it.", 40f, true,
+                   () => OpenCharacterSelect(LundunGame.Mode.Story));
+    }
+
+    /// G9a: NEW GAME from the pause menu: the start menu comes up with "start again?" over it (BACK leaves it as it was).
+    public static void AskNewGame()
+    {
+        LundunStoryUI ui = FindAnyObjectByType<LundunStoryUI>();
+        if (ui == null) return;
+        if (!LundunStory.Exists) { if (ui.menuCanvas == null) ui.OpenMenu(); return; }
+        if (ui.menuCanvas == null) ui.OpenMenu();
+        ui.Confirm();
     }
 
     void Confirm()
@@ -152,9 +159,9 @@ public partial class LundunStoryUI : MonoBehaviour
         Image pi = panel.gameObject.AddComponent<Image>();
         pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
         LundunStoryData d = LundunStory.Data;
-        TextMeshProUGUI q = Label(panel, "Start a new story?", 46f, Color.white, TextAlignmentOptions.Center);
+        TextMeshProUGUI q = Label(panel, "Start a new game?", 46f, Color.white, TextAlignmentOptions.Center);
         Place(q.rectTransform, new Vector2(0f, 140f), new Vector2(900f, 60f));
-        TextMeshProUGUI w = Label(panel, "Your story progress (" + LundunWallet.Format(d.money) + ", " + d.missionsDone + " missions) will be wiped. Free Roam isn't affected.",
+        TextMeshProUGUI w = Label(panel, "Everything (" + LundunWallet.Format(d.money) + ", " + d.missionsDone + " story missions, your guns, the flat) will be wiped.",
                                   27f, Dim, TextAlignmentOptions.Center);
         w.textWrappingMode = TextWrappingModes.Normal;
         Place(w.rectTransform, new Vector2(0f, 50f), new Vector2(860f, 100f));
@@ -175,13 +182,8 @@ public partial class LundunStoryUI : MonoBehaviour
         }
         if (menuCanvas != null)
         {
-            TextMeshProUGUI loading = Label((RectTransform)menuCanvas.transform, "LOADING " + (mode == LundunGame.Mode.Story ? "STORY" : "FREE ROAM") + "…", 40f, Accent, TextAlignmentOptions.Center);
+            TextMeshProUGUI loading = Label((RectTransform)menuCanvas.transform, "LOADING…", 40f, Accent, TextAlignmentOptions.Center);
             Place(loading.rectTransform, new Vector2(0f, -400f), new Vector2(900f, 60f));
-            if (mode == LundunGame.Mode.FreeRoam)
-            {
-                TextMeshProUGUI tag = Label((RectTransform)menuCanvas.transform, "The whole city is yours. Explore, drive, fight, and cause chaos.", 26f, Dim, TextAlignmentOptions.Center);
-                Place(tag.rectTransform, new Vector2(0f, -455f), new Vector2(1400f, 44f));
-            }
         }
         StartCoroutine(PlayNextFrame(mode, newStory));
     }

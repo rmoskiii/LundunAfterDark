@@ -106,6 +106,43 @@ public class LundunMissions : MonoBehaviour
         BuildUI();
         LundunTrust.Recalc(false);                               // S5: trust from the choices made (and the defaults)
         foreach (LundunMission m in LundunMissionBook.All) MakeStart(m);
+        // G9a: a brand-new game: One Last Favour plays straight away as the tutorial (beside Kemi at James's door)
+        if (LundunGame.NewGameJustStarted)
+        {
+            LundunGame.NewGameJustStarted = false;
+            LundunMission first = null;
+            foreach (LundunMission m in LundunMissionBook.All) if (m.Id == FirstMissionId) first = m;
+            if (first != null && first.Available(LundunStory.Data) && run == null) StartCoroutine(GoTo(first, true));
+        }
+    }
+
+    /// G9a: the opening mission (the tutorial), and the flag that queues the "city's yours" card once it's passed or skipped.
+    public const string FirstMissionId = "m01_one_last_favour";
+    public const string CityCardFlag = "g9:city-card";
+
+    /// G9a: SKIP TUTORIAL during One Last Favour (offered after its first minute): it counts as done, pays as passed
+    /// (no medal), James stays where he is and the city's his.
+    public void SkipTutorial()
+    {
+        if (run == null || run.mission.Id != FirstMissionId) return;
+        LundunMission m = run.mission;
+        if (run.failed == null) { LundunStep s = run.Current; if (s != null) s.End(run); }
+        Clean(true);
+        if (failPanel != null) failPanel.SetActive(false);
+        if (Time.timeScale == 0f) Time.timeScale = timeScaleBefore;
+        m.Tidy();
+        run = null;
+        LundunStoryData d = LundunStory.Data;
+        string doneFlag = "done:" + m.Id;
+        if (!d.flags.Contains(doneFlag)) { d.flags.Add(doneFlag); if (m.Story) d.missionsDone++; }
+        if (!d.flags.Contains(CityCardFlag)) d.flags.Add(CityCardFlag);
+        d.currentMission = "";
+        LundunTrust.Recalc(false);
+        LundunWallet.Earn(m.Reward, "Tutorial skipped");
+        LundunStory.Write();
+        RefreshStarts();
+        ShowStarts(true);
+        Toast("Tutorial skipped");
     }
 
     // ------------------------------------------------------------------ for steps and other systems
@@ -565,6 +602,7 @@ public class LundunMissions : MonoBehaviour
         string doneFlag = "done:" + m.Id;
         bool first = !d.flags.Contains(doneFlag);
         if (first) { d.flags.Add(doneFlag); if (m.Story) d.missionsDone++; }
+        if (first && m.Id == FirstMissionId && !d.flags.Contains(CityCardFlag)) d.flags.Add(CityCardFlag);   // G9a: "the city's yours" next
         string medalKey = "medal:" + m.Id + ":";
         int best = 0;
         foreach (string s in d.medals) if (s.StartsWith(medalKey)) { int v; if (int.TryParse(s.Substring(medalKey.Length), out v)) best = Mathf.Max(best, v); }
@@ -638,7 +676,7 @@ public class LundunMissions : MonoBehaviour
         bool any = NextUp() != null;
         nextButton.gameObject.SetActive(any);
         roamButton.anchoredPosition = any ? new Vector2(220f, -150f) : new Vector2(0f, -150f);
-        if (roamLabel != null) roamLabel.text = any ? "FREE ROAM" : "CONTINUE";
+        if (roamLabel != null) roamLabel.text = "CONTINUE";                    // G9a: one world, no "free roam" to go back to
     }
 
     void ClosePass(bool next)
@@ -656,7 +694,10 @@ public class LundunMissions : MonoBehaviour
     }
 
     /// Fade out, put James beside the next mission's start (out of any car), fade in: its card opens.
-    System.Collections.IEnumerator GoTo(LundunMission m)
+    System.Collections.IEnumerator GoTo(LundunMission m) { return GoTo(m, false); }
+
+    /// begin: G9a's opening: start it straight away (no card) while the screen's still black.
+    System.Collections.IEnumerator GoTo(LundunMission m, bool begin)
     {
         fade.gameObject.SetActive(true);
         fadeImage.raycastTarget = true;
@@ -681,6 +722,7 @@ public class LundunMissions : MonoBehaviour
         }
         declined = null;
         LundunCrew.ShowUpNow();                                                 // the giver's there when the screen comes back
+        if (begin && run == null) { timeScaleBefore = 1f; Begin(m); }
         float until = Time.unscaledTime + 0.6f;
         while (Time.unscaledTime < until) yield return null;
         for (float t = 1f; t > 0f; t -= Time.unscaledDeltaTime / 0.45f) { fadeImage.color = new Color(0f, 0f, 0f, t); yield return null; }
@@ -767,7 +809,7 @@ public class LundunMissions : MonoBehaviour
         // fix: what's next. NEXT MISSION takes James straight to the next one's start (in order); FREE ROAM leaves him
         // where he is with the GPS route to it. With nothing left: just CONTINUE.
         nextButton = Button((RectTransform)passPanel.transform.GetChild(0), "NEXT MISSION", new Vector2(-220f, -150f), new Vector2(400f, 96f), Accent, () => ClosePass(true));
-        roamButton = Button((RectTransform)passPanel.transform.GetChild(0), "FREE ROAM", new Vector2(220f, -150f), new Vector2(400f, 96f), new Color(1f, 1f, 1f, 0.12f), () => ClosePass(false));
+        roamButton = Button((RectTransform)passPanel.transform.GetChild(0), "CONTINUE", new Vector2(220f, -150f), new Vector2(400f, 96f), new Color(1f, 1f, 1f, 0.12f), () => ClosePass(false));
         roamLabel = roamButton.GetComponentInChildren<TextMeshProUGUI>();
         passPanel.SetActive(false);
 

@@ -8,9 +8,8 @@ using UnityEngine.UI;
 /// G8.3a: STUNT JUMPS. Twelve bright, code-made ramps in the city's open spaces (parks, the hilltops, a garden square,
 /// the Memorial Circle island). Hit one fast enough in a car, a van or on a hire bike and the game drops into real slow
 /// motion (Time.timeScale, with the physics step scaled to match) with a side-on stunt camera while you're in the air.
-///   Free Roam: a clean landing shows "STUNT JUMP 4/12" (the first time), saved in Free Roam's PlayerPrefs; minimap blips.
-///   Story (G8.3a follow-up): the same ramps in the same places, so the city is identical in both modes, but nothing is
-///   saved or read (the banner shows the distance and height every time) and there are no minimap blips. While a mission
+///   G9a (one world): a clean landing shows "STUNT JUMP 4/12" the first time and pays £250, saved in the game's save;
+///   minimap blips (green once done). After that the banner shows the distance and height. While a mission
 ///   is running the ramps are just solid ramps: no slow motion, no stunt camera, no banner (missions own the camera,
 ///   their cutscenes and their clocks).
 ///
@@ -23,7 +22,8 @@ public class LundunStunts : MonoBehaviour
 {
     public static LundunStunts Instance { get; private set; }
     public const float SlowScale = 0.35f;                     // distinct from BUSTED's 0.3
-    const string SaveKey = "lad_fr_stunts";                    // Free Roam: a bit per jump (Story never reads or writes it)
+    const string SaveKey = "lad_fr_stunts";                    // a bit per jump; G9a: kept in the game's save (LundunSave)
+    public const long FirstJumpPay = 250;                      // G9a: each jump's first clean landing pays
 
     /// The 12 jumps: where the ramp starts (x, z) and which way it faces (degrees: 0 = north/+z, 90 = east/+x). Chosen
     /// from the world plan and the scene's colliders so the run-up, the ramp and the landing are clear.
@@ -104,7 +104,7 @@ public class LundunStunts : MonoBehaviour
         }
         BuildRamps();
         BuildBanner();
-        Log(LundunGame.IsStory ? "12 stunt jumps placed (Story: nothing saved, no minimap blips)" : "12 stunt jumps placed (Free Roam), " + Done + " already done");
+        Log("12 stunt jumps placed, " + Done + " already done");
     }
 
     void OnDestroy()
@@ -114,11 +114,11 @@ public class LundunStunts : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
-    // ------------------------------------------------------------------ progress (Free Roam's PlayerPrefs)
-    static int Mask { get { return PlayerPrefs.GetInt(SaveKey, 0); } }
+    // ------------------------------------------------------------------ progress (the game's save)
+    static int Mask { get { return LundunSave.GetInt(SaveKey, 0); } }
     public static bool IsDone(int i) { return (Mask & (1 << i)) != 0; }
     public static int Done { get { int n = 0, m = Mask; for (int i = 0; i < Sites.Length; i++) if ((m & (1 << i)) != 0) n++; return n; } }
-    static void MarkDone(int i) { PlayerPrefs.SetInt(SaveKey, Mask | (1 << i)); PlayerPrefs.Save(); }
+    static void MarkDone(int i) { LundunSave.SetInt(SaveKey, Mask | (1 << i)); LundunSave.Save(); }
 
     // ------------------------------------------------------------------ the ramps
     void BuildRamps()
@@ -135,7 +135,7 @@ public class LundunStunts : MonoBehaviour
 
     void TrackOnMap()
     {
-        if (minimap != null || LundunGame.IsStory) return;                      // Story: no blips (nothing to complete)
+        if (minimap != null) return;                                            // G9a: blips in the one world too
         minimap = FindAnyObjectByType<LundunMinimap>();
         if (minimap == null) return;
         for (int i = 0; i < ramps.Count; i++) Blip(i);
@@ -283,10 +283,10 @@ public class LundunStunts : MonoBehaviour
         float dist = clean ? d.magnitude : 0f, high = Mathf.Max(0f, topY - lipPoint.y);
         if (clean)
         {
-            bool first = !LundunGame.IsStory && !IsDone(i);                    // Story: never saved, never counted
-            if (first) { MarkDone(i); Blip(i); }
+            bool first = !IsDone(i);                                            // G9a: saved and counted, and it pays
+            if (first) { MarkDone(i); Blip(i); LundunWallet.Earn(FirstJumpPay, "Stunt jump"); }
             ShowBanner("STUNT JUMP", first ? Done + " / " + Sites.Length : Mathf.RoundToInt(dist) + " m · " + high.ToString("0.0") + " m high", new Color(1f, 0.78f, 0.2f));
-            Log("jump " + (i + 1) + ": clean, " + dist.ToString("0.0") + " m, " + high.ToString("0.0") + " m high" + (first ? " — " + Done + "/" + Sites.Length : LundunGame.IsStory ? " (Story: not saved)" : " (already done)"));
+            Log("jump " + (i + 1) + ": clean, " + dist.ToString("0.0") + " m, " + high.ToString("0.0") + " m high" + (first ? " — " + Done + "/" + Sites.Length : " (already done)"));
         }
         else
         {
@@ -454,7 +454,7 @@ public class LundunStunts : MonoBehaviour
         else { CharacterController cc = bike.GetComponent<CharacterController>(); cc.enabled = false; bike.transform.SetPositionAndRotation(at, rot); cc.enabled = true; }
         Log("test: at jump " + ((testNext - 1) % ramps.Count + 1) + " (" + r.Site.name + ")");
     }
-    [ContextMenu("Test: forget stunt progress")] void TestForget() { if (LundunGame.IsStory) { Log("Story: nothing is saved"); return; } PlayerPrefs.DeleteKey(SaveKey); for (int i = 0; i < ramps.Count; i++) Blip(i); Log("progress cleared"); }
+    [ContextMenu("Test: forget stunt progress")] void TestForget() { LundunSave.SetInt(SaveKey, 0); LundunSave.Save(); for (int i = 0; i < ramps.Count; i++) Blip(i); Log("progress cleared"); }
 #endif
 }
 
