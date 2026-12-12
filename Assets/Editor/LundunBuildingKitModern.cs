@@ -61,6 +61,50 @@ namespace LundunGreybox
             }
         }
 
+        // ---------------------------------------------------------- G8.8a Pass 2: the towers, for the game
+        /// One residential tower, as the game needs it (lobby door, the shaft, the floors, the balconies, the roof).
+        /// Written to Assets/Resources/LundunTowers.json by the city's build (menu 21), read by LundunTowers at runtime.
+        public class TowerRec
+        {
+            public string district;
+            public double cx, cz, rx, rz, nx, nz;              // the shaft's centre on the ground; its right and front axes
+            public double tw, td;                              // the shaft's width and depth
+            public double doorX, doorZ;                        // the lobby door (middle of the plot's front, on the ground)
+            public double baseTop, fh, top, roof;              // where the shaft starts, storey height, its top, the roof lid
+            public int floors, skin;
+            public bool balconies;                             // stacks of glass balconies on the front
+            public double stackS;                              // the right-hand front stack, across from the centre
+        }
+        public static readonly List<TowerRec> ModernTowers = new List<TowerRec>();
+        static string curDistrict = "";
+
+        static string F(double v) { return v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); }
+
+        /// Called at the end of the city's kit build (not the expansions'): the towers, as JSON, for the game.
+        static void WriteTowers()
+        {
+            if (ExpansionMode) return;
+            try
+            {
+                if (!System.IO.Directory.Exists("Assets")) return;                   // not inside a Unity project (the test harness)
+                System.IO.Directory.CreateDirectory("Assets/Resources");
+                var sb = new System.Text.StringBuilder("{\n  \"towers\": [\n");
+                for (int i = 0; i < ModernTowers.Count; i++)
+                {
+                    TowerRec t = ModernTowers[i];
+                    sb.Append("    {\"district\":\"").Append(t.district).Append("\",\"cx\":").Append(F(t.cx)).Append(",\"cz\":").Append(F(t.cz))
+                      .Append(",\"rx\":").Append(F(t.rx)).Append(",\"rz\":").Append(F(t.rz)).Append(",\"nx\":").Append(F(t.nx)).Append(",\"nz\":").Append(F(t.nz))
+                      .Append(",\"tw\":").Append(F(t.tw)).Append(",\"td\":").Append(F(t.td)).Append(",\"doorX\":").Append(F(t.doorX)).Append(",\"doorZ\":").Append(F(t.doorZ))
+                      .Append(",\"baseTop\":").Append(F(t.baseTop)).Append(",\"fh\":").Append(F(t.fh)).Append(",\"top\":").Append(F(t.top)).Append(",\"roof\":").Append(F(t.roof))
+                      .Append(",\"floors\":").Append(t.floors).Append(",\"skin\":").Append(t.skin).Append(",\"balconies\":").Append(t.balconies ? "true" : "false")
+                      .Append(",\"stackS\":").Append(F(t.stackS)).Append("}").Append(i + 1 < ModernTowers.Count ? ",\n" : "\n");
+                }
+                sb.Append("  ]\n}\n");
+                System.IO.File.WriteAllText("Assets/Resources/LundunTowers.json", sb.ToString());
+            }
+            catch (Exception) { }
+        }
+
         partial class Kit
         {
             public MeshData C;                                     // G8.8a: atlas C (modern London)
@@ -286,6 +330,14 @@ namespace LundunGreybox
                 }
                 Light(P(0, D / 2), top + 0.4);
                 Top(top);
+                // G8.8a Pass 2: for the game (lobby, lift, flat, roof)
+                V2 tc = P(0, (td0 + td1) / 2), door = P(0, 0);
+                ModernTowers.Add(new TowerRec
+                {
+                    district = curDistrict, cx = tc.x, cz = tc.z, rx = p.r.x, rz = p.r.z, nx = p.n.x, nz = p.n.z, tw = tw, td = td,
+                    doorX = door.x, doorZ = door.z, baseTop = baseTop, fh = fh, top = e, roof = top, floors = floors, skin = skin,
+                    balconies = skin != 1 && (podium || Room >= 1.6), stackS = ts1 - tw * 0.22,
+                });
             }
 
             /// One face of a panel tower storey: winter gardens in the two corner bays, pale panels between.

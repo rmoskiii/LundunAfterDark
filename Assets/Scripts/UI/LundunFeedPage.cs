@@ -44,6 +44,9 @@ public partial class LundunSettings
     }
 
     /// The tab's label: "FEED" or "FEED 3" (new posts this session). Called while the menu is open.
+    /// G8.8a Pass 2: straight to the FEED (the TV in James's flat).
+    public void OpenFeed() { Open(); if (IsOpen) SetTab(6); }
+
     void FeedTabLabel()
     {
         if (feedTabLabel == null) return;

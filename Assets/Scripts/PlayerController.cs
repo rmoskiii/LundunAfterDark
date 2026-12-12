@@ -215,14 +215,19 @@ public class PlayerController : MonoBehaviour
         wasGrounded = grounded;
     }
 
+    /// G8.8a Pass 2: an energy drink from the off-licence: running is a bit quicker until then (Time.time).
+    public static float BoostUntil = -1f;
+    public const float Boost = 1.15f;
+
     /// Joystick push (0-1) → speed: a small push walks, pushing further speeds up into a run.
     float SpeedFor(float strength)
     {
         if (strength < stickDeadzone) return 0f;
         if (strength <= walkZone) return walkSpeed;
-        if (strength >= runZone) return runSpeed;
+        float run = Time.time < BoostUntil ? runSpeed * Boost : runSpeed;          // G8.8a Pass 2
+        if (strength >= runZone) return run;
         float t = (strength - walkZone) / Mathf.Max(0.01f, runZone - walkZone);
-        return Mathf.Lerp(walkSpeed, runSpeed, t * t * (3f - 2f * t));
+        return Mathf.Lerp(walkSpeed, run, t * t * (3f - 2f * t));
     }
 
     void StartAir()

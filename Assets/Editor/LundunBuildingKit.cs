@@ -188,6 +188,7 @@ namespace LundunGreybox
         static void BuildKit(GreyboxResult R)
         {
             kitPlans.Clear(); KitCounts.Clear(); kitSpots.Clear();
+            if (!ExpansionMode) ModernTowers.Clear();                      // G8.8a Pass 2
             Dictionary<string, MeshData> chunks = new Dictionary<string, MeshData>();
             int pubs = 0;
             foreach (BuildingInfo b in R.buildings)
@@ -197,6 +198,7 @@ namespace LundunGreybox
                 kitPlans[b] = p;
                 string ck = "_" + (int)Math.Floor((b.c.x - ChunkOrigin) / ChunkSize) + "_" + (int)Math.Floor((b.c.z - ChunkOrigin) / ChunkSize);
                 if (b == lagosBld && LagosKit(chunks, ck, p, b)) { int lc; KitCounts.TryGetValue("Parade", out lc); KitCounts["Parade"] = lc + 1; continue; }   // S3
+                curDistrict = b.district;                                       // G8.8a Pass 2 (the tower records)
                 Kit k = new Kit { A = ChunkMesh(chunks, KitMatA + ck, KitMatA), B = ChunkMesh(chunks, KitMatB + ck, KitMatB), C = ChunkMesh(chunks, KitMatC + ck, KitMatC), p = p, rnd = kr, h = b.h };
                 k.rv = new Random(VarietySeed(b)); k.shade = k.rv.Next(2);        // G8.6a
                 k.spots = new KitSpots(); kitSpots[b] = k.spots;                  // G8.6a Pass 2
@@ -232,6 +234,7 @@ namespace LundunGreybox
             foreach (string key in keys) { if (chunks[key].tri.Count == 0) continue; R.meshes.Add(chunks[key]); tris += chunks[key].tri.Count / 3; }
             List<string> tl = new List<string>(); foreach (var kv in KitCounts) tl.Add(kv.Key + " " + kv.Value); tl.Sort();
             R.log.Add("  building kit: " + string.Join(", ", tl.ToArray()) + " (" + tris + " triangles)");
+            WriteTowers();                                                   // G8.8a Pass 2
         }
 
         static MeshData ChunkMesh(Dictionary<string, MeshData> chunks, string key, string mat)

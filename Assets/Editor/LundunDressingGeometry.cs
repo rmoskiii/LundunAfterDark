@@ -948,6 +948,7 @@ namespace LundunGreybox
                     }
                     Shop(uc, n, t, unitW, shop, shut);
                     if (shop[0] == FadezName && V2.Dist(uc, FadezAnchor) < 4) FadezPlace(uc, n);
+                    if (!shut && IsOffie(shop[0])) OffiePlace(uc, n, shop[0]);     // G8.8a Pass 2: walk-in off-licences
                 }
             }
             ShopSink(false);

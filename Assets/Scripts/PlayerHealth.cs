@@ -94,6 +94,13 @@ public class PlayerHealth : MonoBehaviour
         Current = maxHealth;
     }
 
+    /// G8.8a Pass 2: a little better (a meal deal from the off-licence).
+    public void HealBy(float amount)
+    {
+        if (IsDead) return;
+        Current = Mathf.Min(maxHealth, Current + Mathf.Max(0f, amount));
+    }
+
     void SaveArmour() { if (LundunGame.IsStory) LundunSave.SetFloat(ArmourKey, Armour); }
 
     void Update()

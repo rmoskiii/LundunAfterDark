@@ -28,6 +28,7 @@ public static class LundunBuildingKitBuilder
         Generator.UseBuildingKit = true;
         if (!EnsureMaterials(true)) return;
         LundunDressingBuilder.Build();             // rebuilds World/Buildings with the kit, and re-dresses the streets
+        if (File.Exists("Assets/Resources/LundunTowers.json")) AssetDatabase.ImportAsset("Assets/Resources/LundunTowers.json");   // G8.8a Pass 2: the towers, for the game
         RegisterWindowGlow();
         Debug.Log("[Lundun] Building kit in. Next: Lundun → 3 Bake Navigation, then Cmd+S.");
     }

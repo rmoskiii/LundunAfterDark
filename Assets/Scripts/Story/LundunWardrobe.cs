@@ -11,6 +11,9 @@ using UnityEngine.UI;
 /// Added by LundunStoryUI in both modes. When James's home gets an interior, the wardrobe moves inside it.
 public class LundunWardrobe : MonoBehaviour
 {
+    /// G8.8a Pass 2: one more place with a wardrobe (James's flat, while he's in it): set by LundunTowers.
+    public static Vector3? ExtraSpot;
+
     const float Reach = 2.4f;          // this close to a safehouse door
     const float Leave = 4f;            // walk further than this and the strip closes
 
@@ -61,9 +64,10 @@ public class LundunWardrobe : MonoBehaviour
         if (vehicles == null) vehicles = FindAnyObjectByType<VehicleSystem>();
         if (vehicles != null && vehicles.IsDriving) return false;
         if (LundunBikes.Instance != null && LundunBikes.Instance.Riding) return false;
+        Vector3 j = ph.Body.position;
+        if (ExtraSpot.HasValue && LundunMissionRun.FlatDistance(ExtraSpot.Value, j) < 1.4f && Mathf.Abs(ExtraSpot.Value.y - j.y) < 2f) { door = ExtraSpot.Value; return true; }   // G8.8a Pass 2: the flat
         LundunPlaces places = LundunPlaces.Instance;
         if (places == null || places.Places == null) return false;
-        Vector3 j = ph.Body.position;
         foreach (LundunPlaces.Place p in places.Places)
         {
             if (p == null || p.kind != "safehouse") continue;

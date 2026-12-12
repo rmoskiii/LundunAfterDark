@@ -176,6 +176,19 @@ namespace LundunGreybox
             d.places.Add(new PlaceInfo { id = "FADEZ_BARBERS", kind = "shop", name = FadezName, doorX = door.x, doorZ = door.z, doorYaw = Yaw(n) });
         }
 
+        // G8.8a Pass 2: the off-licences you can walk into (LundunOffLicence): a place at each one's door.
+        static bool IsOffie(string name) { return name.Contains("OFF LICENCE") || name.Contains("WINES") || name.Contains("FOOD & WINE"); }
+
+        static void OffiePlace(V2 uc, V2 n, string name)
+        {
+            DressingResult d = keepD ?? D;
+            int count = 0;
+            foreach (PlaceInfo p in d.places) if (p.kind == "offlicence") { count++; if (V2.Dist(new V2(p.doorX, p.doorZ), uc) < 20) return; }
+            if (count >= 40) return;
+            V2 door = uc + n * 1.6;
+            d.places.Add(new PlaceInfo { id = "OFFIE_" + count, kind = "offlicence", name = name, doorX = door.x, doorZ = door.z, doorYaw = Yaw(n) });
+        }
+
         // ================================================================== the shop itself (DressPlaces)
         static V2 LP(double x, double z) { return lagosO + lagosT * x - lagosN * z; }
 
