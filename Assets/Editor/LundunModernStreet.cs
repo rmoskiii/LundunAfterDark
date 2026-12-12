@@ -201,6 +201,7 @@ namespace LundunGreybox
         static void DressModernStreet()
         {
             msrng = new Random(7474);
+            hireScooters.Clear();
             int t0;
             t0 = Tris(); int ev = EvChargers(); D.Count("triangles: EV chargers", Tris() - t0);
             t0 = Tris(); int zez = ZezCameras(); D.Count("triangles: ZEZ cameras", Tris() - t0);
@@ -210,6 +211,7 @@ namespace LundunGreybox
             t0 = Tris(); int pods = ParcelLockers(); D.Count("triangles: parcel lockers", Tris() - t0);
             t0 = Tris(); int bikes = DeliveryBikes(); D.Count("triangles: delivery bikes", Tris() - t0);
             t0 = Tris(); int scoot = Scooters(); D.Count("triangles: e-scooters and e-bikes", Tris() - t0);
+            WriteScooters();
             if (D.log != null) D.log.Add("  atlas after Pass 3: " + A.UsedHeight + " rows used; tails " + A.TailReport());
             if (D.log != null)
                 D.log.Add(string.Format("  modern street: {0} EV chargers, {1} ZEZ cameras, {2} shelter adverts, {3} hoardings, {4} coffee terraces, {5} parcel lockers, {6} delivery bikes, {7} scooters and e-bikes",
@@ -609,7 +611,7 @@ namespace LundunGreybox
                     facing = new V2(facing.x * Math.Cos(yaw) - facing.z * Math.Sin(yaw), facing.x * Math.Sin(yaw) + facing.z * Math.Cos(yaw));
                     if (msrng.NextDouble() < 0.25) brand = Hire[msrng.Next(Hire.Length)];
                     if (msrng.NextDouble() < 0.3) EBike(q, facing, S("ms_hire_" + brand[0]), null);
-                    else Scooter(q, facing, S("ms_hire_" + brand[0]), msrng.NextDouble() < 0.25);
+                    else HireScooter(q, facing, Array.IndexOf(Hire, brand), msrng.NextDouble() < 0.25);
                     put++;
                 }
                 if (put == 0) continue;
@@ -620,27 +622,38 @@ namespace LundunGreybox
             return made;
         }
 
-        /// A hire scooter facing f (standing on its stand, or knocked over on its side).
-        static void Scooter(V2 c, V2 f, UVRect colour, bool fallen)
+        /// A hire scooter facing f (on its stand, or knocked over). Since the ridable scooters (G8.8a Pass 4) these
+        /// aren't part of the dressing meshes: each one is recorded, written to Resources (ScooterFile) and spawned
+        /// as a real scooter near James by LundunScooters.
+        static void HireScooter(V2 c, V2 f, int brand, bool fallen)
         {
-            f = f.Norm; V2 l = f.Left;
-            double y = PaveY;
-            if (!fallen)
+            f = f.Norm;
+            hireScooters.Add(new[] { c.x, c.z, f.x, f.z, brand, fallen ? 1 : 0 });
+            D.Count(fallen ? "e-scooters (knocked over)" : "e-scooters");
+        }
+
+        static readonly List<double[]> hireScooters = new List<double[]>();
+        static string ScooterFile { get { return Brix ? "LundunScooters_Brixtun" : Kingsmere ? "LundunScooters_Kingsmere" : "LundunScooters_City"; } }
+
+        /// The scooters for this map, as Assets/Resources/LundunScooters_<map>.json (the game reads it with JsonUtility).
+        static void WriteScooters()
+        {
+            try
             {
-                SBox(mSolid, c, f, 0.48, 0.08, y + 0.09, y + 0.15, colour);
-                SBox(mSolid, c + f * 0.5, f, 0.1, 0.03, y, y + 0.2, S("ms_tyre"));
-                SBox(mSolid, c - f * 0.48, f, 0.1, 0.03, y, y + 0.2, S("ms_tyre"));
-                SBox(mSolid, c + f * 0.47, f, 0.035, 0.035, y + 0.15, y + 1.1, colour);
-                SBox(mSolid, c + f * 0.47, l, 0.24, 0.025, y + 1.06, y + 1.11, S("ms_tyre"));
-                D.Count("e-scooters");
+                if (!System.IO.Directory.Exists("Assets")) return;
+                System.IO.Directory.CreateDirectory("Assets/Resources");
+                var sb = new System.Text.StringBuilder("{\n  \"scooters\": [\n");
+                for (int i = 0; i < hireScooters.Count; i++)
+                {
+                    double[] h = hireScooters[i];
+                    sb.Append("    {\"x\":").Append(F(h[0])).Append(",\"z\":").Append(F(h[1])).Append(",\"fx\":").Append(F(h[2])).Append(",\"fz\":").Append(F(h[3]))
+                      .Append(",\"brand\":").Append((int)h[4]).Append(",\"fallen\":").Append(h[5] > 0 ? "true" : "false").Append("}")
+                      .Append(i + 1 < hireScooters.Count ? ",\n" : "\n");
+                }
+                sb.Append("  ]\n}\n");
+                System.IO.File.WriteAllText("Assets/Resources/" + ScooterFile + ".json", sb.ToString());
             }
-            else
-            {
-                SBox(mSolid, c, f, 0.48, 0.03, y, y + 0.16, colour);
-                SBox(mSolid, c + f * 0.47 + l * 0.48, l, 0.45, 0.035, y, y + 0.07, colour);
-                SBox(mSolid, c + f * 0.47 + l * 0.95, f, 0.24, 0.025, y, y + 0.05, S("ms_tyre"));
-                D.Count("e-scooters (knocked over)");
-            }
+            catch (Exception) { }
         }
 
         /// An e-bike facing f: a hire bike (a basket in the brand's colour), or a courier's (dark, a big box on the rack).

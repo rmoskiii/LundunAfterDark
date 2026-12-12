@@ -38,6 +38,7 @@ public static class LundunDressingBuilder
             EditorUtility.DisplayProgressBar("Lundun", "Working out where everything goes…", 0.05f);
             GreyboxResult world = Generator.Build(data);           // same seed as menu 1, so it matches your city exactly
             DressingResult r = Generator.Dress(data, world);
+            if (System.IO.File.Exists("Assets/Resources/LundunScooters_City.json")) AssetDatabase.ImportAsset("Assets/Resources/LundunScooters_City.json");   // G8.8a Pass 4: the ridable scooters
 
             EnsureFolder(Dir);
             EditorUtility.DisplayProgressBar("Lundun", "Painting signs and graffiti…", 0.25f);

@@ -32,7 +32,10 @@ public class LundunBikes : MonoBehaviour
     private float nextCheck;
 
     public Transform[] Markers { get { return markers; } }
-    public bool Riding { get { return bike != null && bike.Ridden; } }
+    /// On anything with wheels James steers himself: the hire bike, or (G8.8a Pass 4) a hire scooter.
+    public bool Riding { get { return OnBike || LundunScooters.RidingAny; } }
+    /// On the hire bike itself.
+    public bool OnBike { get { return bike != null && bike.Ridden; } }
 
     /// Cyclists: the hire bike's parts (cyclists ride Lundun Cycles too).
     public bool Parts(out Mesh frame, out Mesh wheel, out Material mat) { frame = frameMesh; wheel = wheelMesh; mat = material; return frameMesh != null && wheelMesh != null; }
@@ -74,17 +77,17 @@ public class LundunBikes : MonoBehaviour
     void Update()
     {
         // cutscenes (BUSTED, WASTED, the Tube) and dying: off the bike first
-        if (Riding && (VehicleSystem.Locked || (PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead))) GetOff(false);
+        if (OnBike && (VehicleSystem.Locked || (PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead))) GetOff(false);
 
         if (Time.time < nextCheck) return;
         nextCheck = Time.time + 0.2f;
         offer = Offer.None; offerDock = -1;
         if (james == null || frameMesh == null || dockCentre == null) { Show(); return; }
 
-        Vector3 p = Riding ? bike.transform.position : james.position;
+        Vector3 p = OnBike ? bike.transform.position : james.position;
         offerDock = NearestDock(p);
-        if (Riding) offer = offerDock >= 0 ? Offer.Dock : Offer.GetOff;
-        else if (!VehicleSystem.Locked && vehicles != null && !vehicles.IsDriving && PlayerHealth.Instance != null && !PlayerHealth.Instance.IsDead)
+        if (OnBike) offer = offerDock >= 0 ? Offer.Dock : Offer.GetOff;
+        else if (!VehicleSystem.Locked && vehicles != null && !vehicles.IsDriving && PlayerHealth.Instance != null && !PlayerHealth.Instance.IsDead && !LundunScooters.RidingAny)
         {
             if (bike != null && Flat(bike.transform.position - p) < bikeReach) offer = Offer.Ride;
             else if (offerDock >= 0) offer = Offer.Hire;
@@ -138,7 +141,7 @@ public class LundunBikes : MonoBehaviour
     /// S5: a hire bike left standing for James (a mission: "a bike's been left for you"). RIDE when he's beside it.
     public LundunBike LeaveBike(Vector3 at, Quaternion facing)
     {
-        if (frameMesh == null || Riding) return null;
+        if (frameMesh == null || OnBike) return null;
         if (bike != null) Destroy(bike.gameObject);
         GameObject g = new GameObject("LundunCycle");
         g.transform.SetPositionAndRotation(at, facing);
@@ -178,8 +181,8 @@ public class LundunBikes : MonoBehaviour
         LundunPlayerReact.Punched();
     }
 
-    void OnEnteringCar(CarController c) { if (Riding) GetOff(false); }
-    void OnRespawned() { if (Riding) GetOff(false); if (bike != null) { Destroy(bike.gameObject); bike = null; } }
+    void OnEnteringCar(CarController c) { if (OnBike) GetOff(false); }
+    void OnRespawned() { if (OnBike) GetOff(false); if (bike != null) { Destroy(bike.gameObject); bike = null; } }
 
     // ------------------------------------------------------------------ UI
     void Show()

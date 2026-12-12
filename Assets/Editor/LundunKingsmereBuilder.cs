@@ -63,6 +63,7 @@ public static class LundunKingsmereBuilder
             if (x.meshes.Count == 0) throw new Exception("LundunExpansion.json has no Kingsmere roads (copy in the E8 version).");
             LundunWorldData xw = Generator.ExpansionWorld;
             DressingResult xd = Generator.Dress(xw, x);
+            if (System.IO.File.Exists("Assets/Resources/LundunScooters_Kingsmere.json")) AssetDatabase.ImportAsset("Assets/Resources/LundunScooters_Kingsmere.json");   // G8.8a Pass 4: the ridable scooters
             StreetResult xs = Generator.Streets(xw, x, xd);
 
             Directory.CreateDirectory("Assets/World/Expansions/" + AreaName);

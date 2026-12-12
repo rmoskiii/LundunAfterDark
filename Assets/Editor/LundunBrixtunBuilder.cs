@@ -100,6 +100,7 @@ public static class LundunBrixtunBuilder
             GreyboxResult x = Generator.BuildExpansion(data);
             LundunWorldData xw = Generator.ExpansionWorld;
             DressingResult xd = Generator.Dress(xw, x);
+            if (System.IO.File.Exists("Assets/Resources/LundunScooters_Brixtun.json")) AssetDatabase.ImportAsset("Assets/Resources/LundunScooters_Brixtun.json");   // G8.8a Pass 4: the ridable scooters
             StreetResult xs = Generator.Streets(xw, x, xd);
 
             Directory.CreateDirectory(Dir);
