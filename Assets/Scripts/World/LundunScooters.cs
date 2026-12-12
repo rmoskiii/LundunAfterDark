@@ -19,7 +19,7 @@ public class LundunScooters : MonoBehaviour
     /// James is riding one (LundunBikes.Riding counts this too, so every "on a bike?" check covers scooters).
     public static bool RidingAny { get { return Instance != null && Instance.riding != null && Instance.riding.Ridden; } }
 
-    const float SpawnWithin = 85f, ClearBeyond = 105f, Reach = 2.0f, CrashDamagePerMs = 2.5f;
+    const float SpawnWithin = 85f, ClearBeyond = 105f, Reach = 2.0f, CrashDamagePerMs = 2.5f, MaxCrashDamage = 45f;
     const int MaxLive = 28;
     const long UnlockPrice = 1;
     static readonly string[] Brands = { "ZIPR", "VOLTA", "SKOOT" };
@@ -152,7 +152,7 @@ public class LundunScooters : MonoBehaviour
         riding = offered.live; ridingSpot = offered;
         riding.Mount(james);
         if (cam != null) cam.SetTarget(riding.transform, true);
-        if (!toldHow) { toldHow = true; Toast(Brands[offered.brand] + "\nJoystick up to go"); }
+        if (!toldHow) { toldHow = true; Toast(Brands[offered.brand] + "\nJoystick up to go. Hold on."); }
         nextCheck = 0f;
     }
 
@@ -169,7 +169,8 @@ public class LundunScooters : MonoBehaviour
     {
         Transform j = s.Dismount(true);
         if (cam != null && j != null) cam.SetTarget(j, false);
-        if (PlayerHealth.Instance != null) PlayerHealth.Instance.TakeDamage(impact * CrashDamagePerMs);
+        // at car speeds a wall would otherwise be instant death: it hurts, it doesn't kill from full health
+        if (PlayerHealth.Instance != null) PlayerHealth.Instance.TakeDamage(Mathf.Min(impact * CrashDamagePerMs, MaxCrashDamage));
         LundunPlayerReact.Punched();
         Leave(true);
     }
@@ -257,7 +258,8 @@ public class LundunScooters : MonoBehaviour
 [RequireComponent(typeof(CharacterController))]
 public class LundunScooter : MonoBehaviour
 {
-    const float TopSpeed = 7.2f, Accel = 4.2f, Brake = 10f, Coast = 1.1f, SteerRate = 125f, MaxLean = 15f, Gravity = -20f;
+    // as fast as a car you're driving (CarController's 31 m/s, about 70 mph), and quicker off the line: daft on purpose
+    const float TopSpeed = 31f, Accel = 9f, Brake = 14f, Coast = 1.6f, SteerRate = 125f, MaxLean = 22f, Gravity = -20f;
     const float CarHitSpeed = 5f, WallCrashSpeed = 5.2f;
     static readonly Vector3 FeetOn = new Vector3(0f, 0.17f, -0.08f);         // where James's feet-origin goes
     static readonly Vector3 Grip = new Vector3(0.23f, 1.09f, 0.53f);         // right grip (the left mirrored)
@@ -375,9 +377,9 @@ public class LundunScooter : MonoBehaviour
             if (rider != null && input.y > 0.15f) speed = Mathf.MoveTowards(speed, top * input.y, Accel * dt);
             else if (rider != null && input.y < -0.3f) speed = Mathf.MoveTowards(speed, 0f, Brake * dt);
             else speed = Mathf.MoveTowards(speed, 0f, Coast * dt);
-            float turn = rider != null && speed > 0.3f ? input.x * SteerRate * Mathf.Lerp(1f, 0.5f, speed / TopSpeed) : 0f;
+            float turn = rider != null && speed > 0.3f ? input.x * SteerRate * Mathf.Lerp(1f, 0.35f, speed / TopSpeed) : 0f;
             yaw += turn * dt;
-            float targetLean = rider != null ? -input.x * Mathf.Clamp01(speed / 3f) * MaxLean : 4f;
+            float targetLean = rider != null ? -input.x * Mathf.Clamp01(speed / 6f) * MaxLean : 4f;
             lean = Mathf.Lerp(lean, targetLean, 6f * dt);
         }
         else lean = Mathf.Lerp(lean, 78f, 8f * dt);                    // on its side
