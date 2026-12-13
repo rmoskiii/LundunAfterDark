@@ -6,8 +6,9 @@ using UnityEngine.UI;
 /// G9a ONE WORLD: the bits that make the story an open world with optional missions (added by LundunStoryUI).
 ///   SKIP TUTORIAL   during One Last Favour (it plays by itself at the start of a new game), after its first minute: a
 ///                   button under the money. It counts as done and pays as passed (LundunMissions.SkipTutorial)
-///   THE CITY'S YOURS  once, after One Last Favour is passed or skipped: a card of what there is to do (missions are
-///                   the markers, how to make money, where the guns are, getting around, spending it). Tap to close
+///   TIPS            G9c (was THE CITY'S YOURS, a full-screen card): once, after One Last Favour is passed or skipped,
+///                   four short tips drop in at the top left, one at a time, 25 s of your own time apart: the story's
+///                   markers, money, guns, scooters. Never blocks anything
 ///   NUDGES          now and then, when you've been doing your own thing for a while, whoever gives the next mission
 ///                   rings ("got something for you, come find me") and its title shows. Never during a mission, a card,
 ///                   a chase or indoors; never pushy (first after 4 minutes of your own time, then every 10)
@@ -31,8 +32,27 @@ public class LundunOneWorld : MonoBehaviour
         { "LEAH", "Hey, it's Leah. Something's come up. Come and find me?" },
     };
 
-    GameObject canvas, skipButton, card;
-    float ownTime, nextNudge = FirstNudge, nextCheck;
+    GameObject canvas, skipButton;
+    RectTransform tipBox;
+    TextMeshProUGUI tipHead, tipText;
+    float ownTime, nextNudge = FirstNudge, nextCheck, nextTip, tipUntil;
+    const string TipFlag = "g9:tip:";
+    const float TipEvery = 25f, TipShows = 7f;
+    static readonly string[][] Tips =
+    {
+        new[] { "THE STORY", "The yellow markers. Walk into one when you're ready. The letter on the map is who's asking." },
+        new[] { "MONEY", "Rob a till, sell a car at Arches Motors, side jobs, stunt jumps (£250 the first time each)." },
+        new[] { "GUNS", "SURPLUS & SECURITY at the Brixtun arches sells the lot. Ammo's never free." },
+        new[] { "GET ABOUT", "Hire scooters: £1 to unlock, and stupidly fast. Or any car. Or the Tube." },
+    };
+
+    /// G9c: what a giver says when they ring with the next job (shared with LundunMissions' after-pass call).
+    public static string NudgeLine(string giver)
+    {
+        string line;
+        if (giver != null && NudgeLines.TryGetValue(giver.ToUpperInvariant(), out line)) return line;
+        return "Got work for you. Come and find me.";
+    }
 
     void Awake() { Instance = this; }
     void OnDestroy() { if (Instance == this) Instance = null; }
@@ -51,12 +71,17 @@ public class LundunOneWorld : MonoBehaviour
 
         if (Time.unscaledTime < nextCheck) return;
         nextCheck = Time.unscaledTime + 0.5f;
-        bool free = run == null && !LundunMissions.CardOpen && Time.timeScale > 0f && !(LundunSettings.Instance != null && LundunSettings.Instance.IsOpen) && card == null;
+        if (tipBox != null && tipBox.gameObject.activeSelf && Time.unscaledTime > tipUntil) tipBox.gameObject.SetActive(false);
+        bool free = run == null && Time.timeScale > 0f && !(LundunSettings.Instance != null && LundunSettings.Instance.IsOpen) && !LundunCinema.BannerShowing;
         if (!free) return;
 
-        // THE CITY'S YOURS (once)
+        // TIPS (once each, after the opening)
         List<string> flags = LundunStory.Data.flags;
-        if (flags.Contains(LundunMissions.CityCardFlag) && !flags.Contains(SeenFlag)) { ShowCityCard(); return; }
+        if (flags.Contains(LundunMissions.CityCardFlag) && !flags.Contains(SeenFlag))
+        {
+            if (nextTip <= 0f) nextTip = Time.unscaledTime + 4f;
+            if (Time.unscaledTime >= nextTip) { ShowTip(); nextTip = Time.unscaledTime + TipEvery; }
+        }
 
         // NUDGES: only time you spend on your own counts
         WantedSystem w = WantedSystem.Instance;
@@ -74,65 +99,31 @@ public class LundunOneWorld : MonoBehaviour
         if (m == null) return;
         string giver = string.IsNullOrEmpty(m.Giver) ? "" : m.Giver.ToUpperInvariant();
         string line;
-        if (!NudgeLines.TryGetValue(giver, out line)) line = "Got work for you. Come and find me.";
+        line = NudgeLine(giver);
         LundunMissions.Say(giver, "(phone) " + line, 5f);
         LundunMissions.Toast("NEXT: " + m.Title.ToUpperInvariant() + "\nWhenever you're ready. It's the marker on your map");
     }
 
-    // ------------------------------------------------------------------ the city's yours
-    void ShowCityCard()
+    // ------------------------------------------------------------------ tips
+    void ShowTip()
     {
         List<string> flags = LundunStory.Data.flags;
-        flags.Remove(LundunMissions.CityCardFlag);
-        if (!flags.Contains(SeenFlag)) flags.Add(SeenFlag);
-        LundunStory.MarkDirty();
-
-        RectTransform root = (RectTransform)canvas.transform;
-        RectTransform box = Stretch(Rect("CityCard", root));
-        card = box.gameObject;
-        box.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.7f);
-        RectTransform panel = Rect("Panel", box);
-        Place(panel, Vector2.zero, new Vector2(1240f, 760f));
-        Image pi = panel.gameObject.AddComponent<Image>();
-        pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
-
-        TextMeshProUGUI t = Label(panel, "THE CITY'S YOURS", 62f, Accent, TextAlignmentOptions.Center);
-        t.characterSpacing = 14f;
-        Place(t.rectTransform, new Vector2(0f, 300f), new Vector2(1160f, 80f));
-        TextMeshProUGUI s = Label(panel, "No rush. Do it your way.", 28f, Dim, TextAlignmentOptions.Center);
-        Place(s.rectTransform, new Vector2(0f, 240f), new Vector2(1160f, 40f));
-
-        string[][] rows =
+        int n = 0;
+        while (n < Tips.Length && flags.Contains(TipFlag + n)) n++;
+        if (n >= Tips.Length)
         {
-            new[] { "STORY", "The yellow markers. The letter on the map is who's asking. Take them when you like." },
-            new[] { "MONEY", "Rob a till, sell a car at Arches Motors, side jobs, stunt jumps (£250 the first time)." },
-            new[] { "GUNS", "SURPLUS & SECURITY at the Brixtun arches sells the lot. Ammo's never free." },
-            new[] { "GET ABOUT", "Any car, Lundun Cycles, hire scooters (£1, stupid fast), the Tube." },
-            new[] { "SPEND IT", "Chicken shops, off-licences, FADEZ BARBERS, the pubs. Saving up? THE AURELIA." },
-        };
-        float y = 150f;
-        foreach (string[] r in rows)
-        {
-            TextMeshProUGUI k = Label(panel, r[0], 30f, Accent, TextAlignmentOptions.Left);
-            k.characterSpacing = 6f;
-            Place(k.rectTransform, new Vector2(-400f, y), new Vector2(280f, 44f));
-            TextMeshProUGUI v = Label(panel, r[1], 26f, Color.white, TextAlignmentOptions.Left);
-            v.textWrappingMode = TextWrappingModes.Normal;
-            Place(v.rectTransform, new Vector2(140f, y), new Vector2(820f, 70f));
-            y -= 88f;
+            flags.Remove(LundunMissions.CityCardFlag);
+            if (!flags.Contains(SeenFlag)) flags.Add(SeenFlag);
+            LundunStory.MarkDirty();
+            return;
         }
-        Button(panel, "LET'S GO", new Vector2(0f, -310f), new Vector2(420f, 96f), Accent, CloseCard);
-        Time.timeScale = 0f;
-        LundunHaptics.Medium();
-    }
-
-    void CloseCard()
-    {
+        flags.Add(TipFlag + n);
+        LundunStory.MarkDirty();
+        tipHead.text = Tips[n][0];
+        tipText.text = Tips[n][1];
+        tipBox.gameObject.SetActive(true);
+        tipUntil = Time.unscaledTime + TipShows;
         LundunHaptics.Light();
-        if (card != null) Destroy(card);
-        card = null;
-        Time.timeScale = 1f;
-        LundunStory.Write();
     }
 
     // ------------------------------------------------------------------ UI
@@ -154,6 +145,20 @@ public class LundunOneWorld : MonoBehaviour
         b.GetComponentInChildren<TextMeshProUGUI>().fontSize = 28f;
         skipButton = b.gameObject;
         skipButton.SetActive(false);
+
+        // the tip card: top left, under the minimap (never takes touches)
+        tipBox = Rect("Tip", (RectTransform)canvas.transform);
+        tipBox.anchorMin = tipBox.anchorMax = new Vector2(0f, 1f); tipBox.pivot = new Vector2(0f, 1f);
+        tipBox.anchoredPosition = new Vector2(36f, -330f); tipBox.sizeDelta = new Vector2(560f, 150f);
+        Image ti = tipBox.gameObject.AddComponent<Image>();
+        ti.sprite = LundunHudArt.Panel; ti.type = Image.Type.Sliced; ti.pixelsPerUnitMultiplier = 0.35f; ti.color = Ink; ti.raycastTarget = false;
+        tipHead = Label(tipBox, "", 26f, Accent, TextAlignmentOptions.Left); tipHead.characterSpacing = 8f;
+        RectTransform hr = tipHead.rectTransform; hr.anchorMin = new Vector2(0f, 1f); hr.anchorMax = new Vector2(1f, 1f); hr.pivot = new Vector2(0.5f, 1f);
+        hr.offsetMin = new Vector2(24f, -50f); hr.offsetMax = new Vector2(-24f, -14f);
+        tipText = Label(tipBox, "", 24f, Color.white, TextAlignmentOptions.TopLeft); tipText.textWrappingMode = TextWrappingModes.Normal;
+        RectTransform tr = tipText.rectTransform; tr.anchorMin = Vector2.zero; tr.anchorMax = Vector2.one;
+        tr.offsetMin = new Vector2(24f, 14f); tr.offsetMax = new Vector2(-24f, -52f);
+        tipBox.gameObject.SetActive(false);
     }
 
     RectTransform Button(RectTransform parent, string text, Vector2 at, Vector2 size, Color colour, System.Action click)

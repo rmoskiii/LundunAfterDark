@@ -270,6 +270,9 @@ public partial class LundunSettings : MonoBehaviour
 
     void SetFire(int i) { autoFire = i == 1; PlayerPrefs.SetInt(AutoKey, i); PlayerPrefs.Save(); RefreshButtons(); }
 
+    /// G9c: how hard the story's missions are (and what they pay); from the next mission you start.
+    void SetDifficulty(int i) { LundunMissions.Difficulty = (LundunDifficulty)Mathf.Clamp(i, 0, 2); RefreshButtons(); }
+
     void SetLoadout(int i)
     {
         if (!Debug.isDebugBuild) return;                    // G9a: development builds only
@@ -440,10 +443,11 @@ public partial class LundunSettings : MonoBehaviour
         aimValue = Stepper(ct, "AIM SPEED", StepAim, ref y);
         Row(ct, "AIM ASSIST", "assist", new[] { "OFF", "LIGHT", "STANDARD", "STRONG" }, SetAssist, ref y);
         Row(ct, "FIRE", "fire", new[] { "MANUAL", "AUTO" }, SetFire, ref y);
+        Row(ct, "MISSIONS", "difficulty", new[] { "EASY", "NORMAL", "HARD" }, SetDifficulty, ref y);        // G9c: was on each mission's card
         // G9a: the weapons you've earned, found or bought, with real ammo. Development builds (and the editor) can still
         // switch to TEST (every weapon, endless ammo) for testing; release builds never show it.
         if (Debug.isDebugBuild) Row(ct, "LOADOUT", "loadout", new[] { "TEST", "NORMAL" }, SetLoadout, ref y);
-        Note(ct, "STEERING: PAD = slide your left thumb sideways, ARROWS = left/right buttons (both with GAS and BRAKE pedals), POINT = the joystick.  AUTO fires when the crosshair turns red." + (Debug.isDebugBuild ? "  TEST (development builds only): every weapon, endless ammo." : ""), ref y);
+        Note(ct, "STEERING: PAD = slide your left thumb sideways, ARROWS = left/right buttons (both with GAS and BRAKE pedals), POINT = the joystick.  AUTO fires when the crosshair turns red.  MISSIONS: EASY pays ×1, NORMAL ×1.25, HARD ×1.5 (gold medals need NORMAL or HARD)." + (Debug.isDebugBuild ? "  TEST (development builds only): every weapon, endless ammo." : ""), ref y);
         y -= 40f;
         Row(ct, "GUIDE", "tutorial", new[] { "SHOW AGAIN" }, ShowTutorial, ref y);                     // v50
         controlsTab.SetActive(false);
@@ -619,6 +623,7 @@ public partial class LundunSettings : MonoBehaviour
         Mark("assist", assistLevel);
         Mark("fire", autoFire ? 1 : 0);
         Mark("loadout", testLoadout ? 0 : 1);
+        Mark("difficulty", (int)LundunMissions.Difficulty);                         // G9c
         Mark("steering", (int)VehicleSystem.SteeringMode);
         Mark("driveinfo", VehicleSystem.ShowDriveInfo ? 1 : 0);
         Mark("camera", CameraFollow.Mode);

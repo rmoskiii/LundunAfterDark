@@ -7,14 +7,16 @@ using UnityEngine.UI;
 
 /// S1: runs the story's missions (Story mode only; added by LundunStoryUI).
 ///   start markers  a yellow glow where each available mission starts, with its giver's letter on the minimap
-///                  (K Kemi, M Marcus, T Tayo, F Uncle Femi, L Leah). Walk (or pull up) into one, not wanted, and the
-///                  mission card opens: title, giver, a line about it, the pay, the medals, EASY / NORMAL / HARD, START
+///                  (K Kemi, M Marcus, T Tayo, F Uncle Femi, L Leah). G9c: its name floats over it as you come near;
+///                  walk (or pull up and stop) into one, not wanted, and the mission starts: no card. Its name drops in
+///                  letterboxed (LundunCinema). Difficulty is a setting (Settings → CONTROLS → MISSIONS)
 ///   during it      the objective line at the top, what people say at the bottom, a yellow marker (and the GPS route) for
 ///                  where to go, the city's own gangs, rough sleepers, bus queues, cyclists and patrols kept off its set
 ///                  pieces (LundunMissionZones). The pause menu's switch button becomes QUIT MISSION
-///   failing        WASTED, BUSTED or the mission's own reason: MISSION FAILED, why, RETRY (from the last checkpoint the
-///                  difficulty allows; free) or QUIT
-///   passing        MISSION PASSED: the pay (× difficulty), the medal, CONTINUE; saved at once
+///   failing        WASTED, BUSTED or the mission's own reason: G9c: MISSION FAILED and why across the middle, the game
+///                  slowed right down behind, RETRY (from the last checkpoint the difficulty allows; free) or QUIT
+///   passing        G9c: MISSION PASSED across the middle over the live game (the pay counting up, the medal, the time);
+///                  saved at once. Seconds later the next mission's giver rings: the GPS route, and HOLD: GO NOW
 public class LundunMissions : MonoBehaviour
 {
     public static LundunMissions Instance { get; private set; }
@@ -37,7 +39,16 @@ public class LundunMissions : MonoBehaviour
         }
     }
     /// Phase 3: a mission's card is up (the wardrobe keeps out of its way).
-    public static bool CardOpen { get { return Instance != null && Instance.card != null && Instance.card.activeSelf; } }
+    /// G9c: there's no mission card any more (missions start when you step into their marker). Kept for its callers.
+    public static bool CardOpen { get { return false; } }
+
+    /// G9c: EASY / NORMAL / HARD for every mission, from Settings (was chosen on each mission's card). Kept in the save.
+    public static LundunDifficulty Difficulty
+    {
+        get { return (LundunDifficulty)Mathf.Clamp(LundunSave.GetInt(DifficultyKey, 1), 0, 2); }
+        set { LundunSave.SetInt(DifficultyKey, (int)value); LundunSave.Save(); }
+    }
+    const string DifficultyKey = "LundunDifficulty";
     /// V2f: the attempt that's running (null if none), for LundunCctv.
     public static LundunMissionRun CurrentRun { get { return Instance != null ? Instance.run : null; } }
     /// Guidance: the step on now (null between missions).
@@ -72,19 +83,19 @@ public class LundunMissions : MonoBehaviour
     private int checkpointAt;
     private Vector3 checkpointPos; private Quaternion checkpointRot;
     private CarController checkpointCar; private bool checkpointInCar; private Vector3 carPos; private Quaternion carRot;
-    private LundunDifficulty difficulty = LundunDifficulty.Normal;
     private readonly Dictionary<LundunMission, Transform> starts = new Dictionary<LundunMission, Transform>();
-    private LundunMission declined;                    // NOT NOW: the card stays shut until you walk away
+    private LundunMission declined;                    // G9c: just quit (or arrived by GO NOW): won't start until you've stepped away
     private Transform objectiveMarker;
     private bool routeSet;
     private readonly List<GameObject> leftovers = new List<GameObject>();     // people a passed mission leaves in the street
 
     // UI
-    private GameObject canvasGo, card, failPanel, passPanel;
-    private TextMeshProUGUI objectiveText, subWho, subText, failWhy, passMoney, passMedal;
+    private GameObject canvasGo, failPanel;
+    private TextMeshProUGUI objectiveText, subWho, subText;
+    private RectTransform approach;                                 // G9c: the name over the nearest mission marker
+    private TextMeshProUGUI approachTitle, approachWho;
     private RectTransform objectiveBox, subBox;
     private float subUntil;
-    private readonly List<Image> diffButtons = new List<Image>();
     private bool failShown;
     private float timeScaleBefore = 1f;
     private static Material markerMat, parcelMat;
@@ -226,7 +237,7 @@ public class LundunMissions : MonoBehaviour
         }
     }
 
-    // ------------------------------------------------------------------ start markers and the card
+    // ------------------------------------------------------------------ start markers
     void MakeStart(LundunMission m)
     {
         if (!m.Available(LundunStory.Data) && !replaying.Contains(m.Id)) return;
@@ -271,7 +282,7 @@ public class LundunMissions : MonoBehaviour
         }
 
         // G9b: nothing starts under the title screen (James loads beside One Last Favour's marker)
-        if (run == null) { LundunCrew.HangBack = false; pendingFail = null; if (!LundunTitleScreen.Showing) WatchStarts(); return; }
+        if (run == null) { LundunCrew.HangBack = false; pendingFail = null; if (!LundunTitleScreen.Showing) { WatchStarts(); OfferGoNow(); } return; }
         if (pendingFail != null && run.failed == null) { run.Fail(pendingFail); pendingFail = null; EndAttempt(); return; }
         if (run.failed != null) { if (!failShown && !VehicleSystem.Locked && !Dead()) ShowFail(); return; }
 
@@ -289,49 +300,69 @@ public class LundunMissions : MonoBehaviour
 
     static bool Dead() { return PlayerHealth.Instance != null && PlayerHealth.Instance.IsDead; }
 
+    /// G9c: walk (or pull up and stop) into a mission's marker and it starts: no card. Its name floats over the marker
+    /// as you come near (22 m).
     void WatchStarts()
     {
-        if (card != null && card.activeSelf) return;
         Transform j = LundunMissionRun.James();
-        if (j == null || VehicleSystem.Locked || Dead()) return;
-        WantedSystem w = WantedSystem.Instance;
-        bool wanted = w != null && w.Stars > 0;
-        VehicleSystem vs = FindAnyObjectByType<VehicleSystem>();
-        foreach (var kv in starts)
+        LundunMission near = null; float nearD = 22f;
+        if (j != null && !VehicleSystem.Locked && !Dead())
         {
-            if (kv.Value == null) continue;
-            float d = LundunMissionRun.FlatDistance(j.position, kv.Value.position);
-            if (declined == kv.Key) { if (d > 7f) declined = null; continue; }
-            if (d > 3f || wanted) continue;
-            if (vs != null && vs.IsDriving && vs.PlayerSpeed > 2.5f) continue;     // pull up and stop
-            OpenCard(kv.Key);
-            return;
+            WantedSystem w = WantedSystem.Instance;
+            bool wanted = w != null && w.Stars > 0;
+            VehicleSystem vs = FindAnyObjectByType<VehicleSystem>();
+            foreach (var kv in starts)
+            {
+                if (kv.Value == null) continue;
+                float d = LundunMissionRun.FlatDistance(j.position, kv.Value.position);
+                if (d < nearD) { nearD = d; near = kv.Key; }
+                if (declined == kv.Key) { if (d > 7f) declined = null; continue; }
+                if (d > 3f || wanted) continue;
+                if (vs != null && vs.IsDriving && vs.PlayerSpeed > 2.5f) continue;     // pull up and stop
+                ShowApproach(null);
+                Begin(kv.Key);
+                return;
+            }
         }
+        ShowApproach(near);
     }
 
-    void OpenCard(LundunMission m)
+    void ShowApproach(LundunMission m)
     {
-        BuildCard(m);
-        timeScaleBefore = Time.timeScale > 0f ? Time.timeScale : 1f;
-        Time.timeScale = 0f;
-        card.SetActive(true);
-        MarkDifficulty();
+        if (approach == null) return;
+        Camera cam = Camera.main;
+        Transform at = m != null && starts.ContainsKey(m) ? starts[m] : null;
+        if (at == null || cam == null || Time.timeScale == 0f) { approach.gameObject.SetActive(false); return; }
+        Vector3 sp = cam.WorldToScreenPoint(at.position + Vector3.up * 3f);
+        if (sp.z <= 0f) { approach.gameObject.SetActive(false); return; }
+        Vector2 local;
+        RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)canvasGo.transform, sp, null, out local);
+        approach.anchoredPosition = local;
+        approachTitle.text = m.Title.ToUpperInvariant();
+        Color gc; if (!Colours.TryGetValue(m.Giver, out gc)) gc = Accent;
+        approachWho.text = m.Giver; approachWho.color = gc;
+        approach.gameObject.SetActive(true);
     }
-
-    void CloseCard() { if (card != null) Destroy(card); card = null; Time.timeScale = timeScaleBefore; }
 
     // ------------------------------------------------------------------ running
     void Begin(LundunMission m)
     {
-        CloseCard();
         LundunHaptics.Light();
-        run = new LundunMissionRun(m, difficulty);
+        ShowApproach(null);
+        goNow = null;
+        run = new LundunMissionRun(m, Difficulty);
         m.Build(run);
         checkpointAt = 0;
         SaveCheckpointPose();
         StartAt(0);
         LundunStory.Data.currentMission = m.Id;
         LundunStory.MarkDirty();
+        // G9c: its name drops in, letterboxed (One Last Favour has its own cold open)
+        if (m.Id != FirstMissionId)
+        {
+            Color gc; if (!Colours.TryGetValue(m.Giver, out gc)) gc = Accent;
+            LundunCinema.TitleDrop(LundunChapters.For(m), m.Giver, gc, m.Title);
+        }
     }
 
     /// Start (or restart) the attempt at step 'from'.
@@ -550,22 +581,26 @@ public class LundunMissions : MonoBehaviour
         foreach (LundunMission m in LundunMissionBook.All) MakeStart(m);
     }
 
+    /// G9c: MISSION FAILED across the middle, why under it, the game slowed right down behind; RETRY / QUIT at the
+    /// bottom (no black page).
     void ShowFail()
     {
         failShown = true;
-        timeScaleBefore = Time.timeScale > 0f ? Time.timeScale : 1f;
-        Time.timeScale = 0f;
-        failWhy.text = run.failed;
+        timeScaleBefore = 1f;
+        Time.timeScale = FailSlowMo;
+        LundunCinema.Banner("MISSION FAILED", new Color(1f, 0.35f, 0.3f), run.failed, Color.white, "", 0, 0f, true);
         failPanel.SetActive(true);
     }
+    const float FailSlowMo = 0.15f;
 
     void Retry()
     {
         failPanel.SetActive(false);
+        LundunCinema.HideBanner();
         Time.timeScale = timeScaleBefore;
         LundunMission m = run.mission;
         int from = checkpointAt;
-        run = new LundunMissionRun(m, difficulty);
+        run = new LundunMissionRun(m, Difficulty);
         m.Build(run);
         ToCheckpoint();
         StartAt(from);
@@ -576,8 +611,9 @@ public class LundunMissions : MonoBehaviour
     {
         if (run == null) return;
         if (run.failed == null) { LundunStep s = run.Current; if (s != null) s.End(run); Clean(true); }
-        if (failPanel != null) failPanel.SetActive(false);
-        if (Time.timeScale == 0f) Time.timeScale = timeScaleBefore;
+        if (failPanel != null && failPanel.activeSelf) { failPanel.SetActive(false); LundunCinema.HideBanner(); }
+        if (Time.timeScale == 0f || Time.timeScale == FailSlowMo) Time.timeScale = timeScaleBefore;
+        declined = run.mission;                                                // G9c: not again till you've stepped away
         run.mission.Tidy();                                                    // S3: its cars
         run = null;
         LundunStory.Data.currentMission = "";
@@ -620,14 +656,47 @@ public class LundunMissions : MonoBehaviour
         m.Tidy();                                                              // S3: its cars
         run = null;
 
-        passMoney.text = "+" + LundunWallet.Format(pay) + (bonus > 0 ? "  <size=50%>incl. " + LundunWallet.Format(bonus) + " optional</size>" : "");
-        passMedal.text = (medal == 3 ? "GOLD" : medal == 2 ? "SILVER" : medal == 1 ? "BRONZE" : "") + "   " + Clock(secs) + (newBest ? "   NEW BEST!" : "");
-        passMedal.color = medal == 3 ? new Color(1f, 0.82f, 0.25f) : medal == 2 ? new Color(0.8f, 0.84f, 0.9f) : new Color(0.85f, 0.55f, 0.3f);
-        timeScaleBefore = Time.timeScale > 0f ? Time.timeScale : 1f;
-        Time.timeScale = 0f;
-        ShowNextButtons();
-        passPanel.SetActive(true);
+        // G9c: MISSION PASSED over the live game (the money counting up, the medal and time); no page, no pause
+        string medalName = medal == 3 ? "GOLD" : medal == 2 ? "SILVER" : medal == 1 ? "BRONZE" : "";
+        string medalHex = medal == 3 ? "#FFD140" : medal == 2 ? "#CCD6E6" : "#D98C4D";
+        string sub = (medalName.Length > 0 ? "<color=" + medalHex + ">" + medalName + "</color>     " : "") + Clock(secs) + (newBest ? "     NEW BEST!" : "");
+        LundunCinema.Banner("MISSION PASSED", Accent, bonus > 0 ? "  <size=55%>incl. " + LundunWallet.Format(bonus) + " optional</size>" : "",
+                            new Color(0.35f, 0.95f, 0.45f), sub, pay, 4.5f);
         LundunHaptics.Medium();
+        RefreshStarts();                                                       // S3: the next mission's marker
+        StartCoroutine(AfterPass());
+    }
+
+    // ------------------------------------------------------------------ G9c: after a pass, the next one rings
+    private LundunMission goNow;
+    private float goNowUntil, goNowHeld;
+    const float RingAfter = 7f, GoNowFor = 20f, GoNowHold = 0.6f;
+
+    /// A few seconds after MISSION PASSED (once the banner's gone and you're still free), whoever has the next mission
+    /// rings: the GPS route goes on, and for a while HOLD: GO NOW takes you straight there. Or just carry on.
+    System.Collections.IEnumerator AfterPass()
+    {
+        yield return new WaitForSecondsRealtime(RingAfter);
+        while (Time.timeScale == 0f || LundunCinema.BannerShowing) yield return null;
+        if (run != null) yield break;
+        LundunMission n = NextUp();
+        if (n == null) yield break;
+        string giver = string.IsNullOrEmpty(n.Giver) ? "" : n.Giver.ToUpperInvariant();
+        Say(giver, "(phone) " + LundunOneWorld.NudgeLine(giver), 5f);
+        LundunNavigation nav = LundunNavigation.Instance;
+        if (nav != null) nav.SetDestination(LundunMissionRun.Ground(n.StartAt), n.Title);
+        Toast("NEXT: " + n.Title.ToUpperInvariant() + "\nFollow the route, or HOLD: GO NOW");
+        goNow = n; goNowUntil = Time.unscaledTime + GoNowFor; goNowHeld = 0f;
+    }
+
+    /// HOLD: GO NOW, while it's offered (called from Update when no mission's on).
+    void OfferGoNow()
+    {
+        if (goNow == null) return;
+        if (Time.unscaledTime > goNowUntil || VehicleSystem.Locked || Dead() || (WantedSystem.Instance != null && WantedSystem.Instance.Stars > 0)) { goNow = null; return; }
+        goNowHeld = LundunHoldPrompt.Held(this) ? goNowHeld + Time.unscaledDeltaTime : 0f;
+        LundunHoldPrompt.Offer(this, "HOLD: GO NOW  ·  " + goNow.Title.ToUpperInvariant(), goNowHeld / GoNowHold, new Color(0.55f, 0.32f, 0.05f, 0.92f));
+        if (goNowHeld >= GoNowHold) { LundunMission m = goNow; goNow = null; StartCoroutine(GoTo(m)); }
     }
 
     // ------------------------------------------------------------------ S6: medals and times
@@ -654,8 +723,7 @@ public class LundunMissions : MonoBehaviour
     public static string Clock(int secs) { return (secs / 60) + ":" + (secs % 60).ToString("00"); }
 
     // ------------------------------------------------------------------ fix: on to the next mission
-    private RectTransform nextButton, roamButton, fade;
-    private TextMeshProUGUI roamLabel;
+    private RectTransform fade;
     private Image fadeImage;
 
     /// The next mission in the story's order that can be played now (null: none left).
@@ -672,29 +740,8 @@ public class LundunMissions : MonoBehaviour
         return null;
     }
 
-    void ShowNextButtons()
-    {
-        bool any = NextUp() != null;
-        nextButton.gameObject.SetActive(any);
-        roamButton.anchoredPosition = any ? new Vector2(220f, -150f) : new Vector2(0f, -150f);
-        if (roamLabel != null) roamLabel.text = "CONTINUE";                    // G9a: one world, no "free roam" to go back to
-    }
-
-    void ClosePass(bool next)
-    {
-        passPanel.SetActive(false);
-        Time.timeScale = timeScaleBefore;
-        RefreshStarts();                                                       // S3: the next mission's marker
-        LundunMission n = NextUp();
-        if (n == null) return;
-        if (next) { StartCoroutine(GoTo(n)); return; }
-        // free roam: the GPS route to it, and a reminder of who's waiting where
-        LundunNavigation nav = LundunNavigation.Instance;
-        if (nav != null) nav.SetDestination(LundunMissionRun.Ground(n.StartAt), n.Title);
-        Toast("NEXT: " + n.Title.ToUpperInvariant() + "\n" + LundunTrust.Pretty(n.Giver) + " is waiting. Follow the purple route");
-    }
-
-    /// Fade out, put James beside the next mission's start (out of any car), fade in: its card opens.
+    /// Fade out, put James beside the next mission's start (out of any car), fade in: he's in its marker, so it starts
+    /// (G9c: HOLD: GO NOW).
     System.Collections.IEnumerator GoTo(LundunMission m) { return GoTo(m, false); }
 
     /// begin: G9a's opening: start it straight away (no card) while the screen's still black.
@@ -794,98 +841,27 @@ public class LundunMissions : MonoBehaviour
         hr.anchoredPosition = new Vector2(-22f, 8f); hr.sizeDelta = new Vector2(120f, 26f);
         subBox.gameObject.SetActive(false);
 
-        // failed
-        failPanel = Overlay(root, "MISSION FAILED", new Color(1f, 0.35f, 0.3f), out failWhy);
-        Button((RectTransform)failPanel.transform.GetChild(0), "RETRY", new Vector2(-210f, -150f), new Vector2(380f, 96f), Accent, Retry);
-        Button((RectTransform)failPanel.transform.GetChild(0), "QUIT", new Vector2(210f, -150f), new Vector2(380f, 96f), new Color(1f, 1f, 1f, 0.12f), Quit);
+        // G9c failed: just RETRY / QUIT at the bottom (LundunCinema shows MISSION FAILED and why, the game slowed behind)
+        RectTransform fp = Rect("FailButtons", root); Stretch(fp);
+        failPanel = fp.gameObject;
+        Button(fp, "RETRY", new Vector2(-210f, -330f), new Vector2(380f, 96f), Accent, Retry);
+        Button(fp, "QUIT", new Vector2(210f, -330f), new Vector2(380f, 96f), new Color(0f, 0f, 0f, 0.55f), Quit);
         failPanel.SetActive(false);
 
-        // passed
-        TextMeshProUGUI passNote;
-        passPanel = Overlay(root, "MISSION PASSED", Accent, out passNote);
-        passMoney = passNote; passMoney.fontSize = 56f; passMoney.color = new Color(0.35f, 0.95f, 0.45f);
-        passMedal = Label((RectTransform)passPanel.transform.GetChild(0), "", 34f, Color.white);
-        Place(passMedal.rectTransform, new Vector2(0f, -50f), new Vector2(1100f, 50f));
-        passMedal.characterSpacing = 12f;
-        // fix: what's next. NEXT MISSION takes James straight to the next one's start (in order); FREE ROAM leaves him
-        // where he is with the GPS route to it. With nothing left: just CONTINUE.
-        nextButton = Button((RectTransform)passPanel.transform.GetChild(0), "NEXT MISSION", new Vector2(-220f, -150f), new Vector2(400f, 96f), Accent, () => ClosePass(true));
-        roamButton = Button((RectTransform)passPanel.transform.GetChild(0), "CONTINUE", new Vector2(220f, -150f), new Vector2(400f, 96f), new Color(1f, 1f, 1f, 0.12f), () => ClosePass(false));
-        roamLabel = roamButton.GetComponentInChildren<TextMeshProUGUI>();
-        passPanel.SetActive(false);
+        // G9c: a mission's name over its marker as you come near
+        approach = Rect("Approach", root);
+        approach.anchorMin = approach.anchorMax = new Vector2(0.5f, 0.5f); approach.pivot = new Vector2(0.5f, 0f); approach.sizeDelta = new Vector2(900f, 100f);
+        approachWho = Label(approach, "", 24f, Accent); approachWho.characterSpacing = 10f;
+        Place(approachWho.rectTransform, new Vector2(0f, 72f), new Vector2(900f, 32f));
+        approachTitle = Label(approach, "", 40f, Color.white); approachTitle.characterSpacing = 8f; approachTitle.fontStyle = FontStyles.Bold;
+        Place(approachTitle.rectTransform, new Vector2(0f, 30f), new Vector2(900f, 52f));
+        approach.gameObject.SetActive(false);
 
         fade = Rect("Fade", root); Stretch(fade);
         fadeImage = fade.gameObject.AddComponent<Image>(); fadeImage.color = new Color(0f, 0f, 0f, 0f); fadeImage.raycastTarget = false;
         fade.gameObject.SetActive(false);
     }
 
-    GameObject Overlay(RectTransform root, string title, Color titleColour, out TextMeshProUGUI note)
-    {
-        RectTransform o = Rect("Overlay_" + title, root); Stretch(o);
-        o.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.55f);
-        RectTransform panel = Rect("Panel", o);
-        Place(panel, Vector2.zero, new Vector2(1000f, 460f));
-        Image pi = panel.gameObject.AddComponent<Image>();
-        pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
-        TextMeshProUGUI t = Label(panel, title, 64f, titleColour); t.characterSpacing = 14f;
-        Place(t.rectTransform, new Vector2(0f, 140f), new Vector2(950f, 80f));
-        note = Label(panel, "", 32f, Dim); note.textWrappingMode = TextWrappingModes.Normal;
-        Place(note.rectTransform, new Vector2(0f, 40f), new Vector2(900f, 90f));
-        return o.gameObject;
-    }
-
-    void BuildCard(LundunMission m)
-    {
-        if (card != null) Destroy(card);
-        RectTransform root = (RectTransform)canvasGo.transform;
-        RectTransform o = Rect("MissionCard", root); Stretch(o);
-        card = o.gameObject;
-        o.gameObject.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.5f);
-        RectTransform panel = Rect("Panel", o);
-        Place(panel, Vector2.zero, new Vector2(1100f, 700f));
-        Image pi = panel.gameObject.AddComponent<Image>();
-        pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
-        // Phase 4: the chapter of the climb (or SIDE JOB), above who's giving it
-        TextMeshProUGUI chapter = Label(panel, LundunChapters.For(m), 22f, new Color(Dim.r, Dim.g, Dim.b, 0.85f)); chapter.characterSpacing = 12f;
-        Place(chapter.rectTransform, new Vector2(0f, 312f), new Vector2(1000f, 32f));
-        Color gc; if (!Colours.TryGetValue(m.Giver, out gc)) gc = Accent;
-        TextMeshProUGUI giver = Label(panel, m.Giver, 28f, gc); giver.characterSpacing = 10f;
-        Place(giver.rectTransform, new Vector2(0f, 274f), new Vector2(1000f, 40f));
-        TextMeshProUGUI title = Label(panel, m.Title, 58f, Color.white);
-        Place(title.rectTransform, new Vector2(0f, 218f), new Vector2(1040f, 76f));
-        TextMeshProUGUI teaser = Label(panel, m.Teaser, 28f, Dim); teaser.textWrappingMode = TextWrappingModes.Normal;
-        Place(teaser.rectTransform, new Vector2(0f, 140f), new Vector2(980f, 84f));
-        TextMeshProUGUI pay = Label(panel, "PAYS " + LundunWallet.Format(m.Reward) + (string.IsNullOrEmpty(m.MedalNote) ? "" : "   ·   GOLD: " + m.MedalNote), 26f, new Color(0.35f, 0.95f, 0.45f));
-        Place(pay.rectTransform, new Vector2(0f, 78f), new Vector2(1040f, 40f));
-        TextMeshProUGUI dl = Label(panel, "DIFFICULTY", 24f, Dim); dl.characterSpacing = 8f;
-        Place(dl.rectTransform, new Vector2(0f, 26f), new Vector2(600f, 36f));
-        diffButtons.Clear();
-        string[] names = { "EASY", "NORMAL", "HARD" };
-        string[] notes = { "pays ×1", "pays ×1.25", "pays ×1.5" };
-        for (int i = 0; i < 3; i++)
-        {
-            int idx = i;
-            RectTransform b = Button(panel, names[i], new Vector2(-330f + i * 330f, -50f), new Vector2(300f, 84f), new Color(1f, 1f, 1f, 0.1f), () => { difficulty = (LundunDifficulty)idx; MarkDifficulty(); });
-            diffButtons.Add(b.GetComponent<Image>());
-            TextMeshProUGUI n = Label(panel, notes[i], 20f, Dim);
-            Place(n.rectTransform, new Vector2(-330f + i * 330f, -108f), new Vector2(300f, 30f));
-        }
-        LundunMission chosen = m;
-        Button(panel, "START", new Vector2(-220f, -230f), new Vector2(400f, 100f), Accent, () => Begin(chosen));
-        Button(panel, "NOT NOW", new Vector2(220f, -230f), new Vector2(400f, 100f), new Color(1f, 1f, 1f, 0.12f), () => { declined = chosen; CloseCard(); });
-        card.SetActive(false);
-    }
-
-    void MarkDifficulty()
-    {
-        for (int i = 0; i < diffButtons.Count; i++)
-        {
-            bool on = i == (int)difficulty;
-            diffButtons[i].color = on ? Accent : new Color(1f, 1f, 1f, 0.1f);
-            TextMeshProUGUI t = diffButtons[i].GetComponentInChildren<TextMeshProUGUI>();
-            if (t != null) t.color = on ? new Color(0.08f, 0.05f, 0.02f) : Color.white;
-        }
-    }
 
     RectTransform Button(RectTransform parent, string text, Vector2 at, Vector2 size, Color colour, System.Action click)
     {
