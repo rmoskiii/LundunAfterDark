@@ -41,12 +41,12 @@ public partial class LundunStoryUI
         RectTransform root = (RectTransform)menuCanvas.transform;
         RectTransform box = Stretch(Rect("CharacterSelect", root));
         select = box.gameObject;
-        box.gameObject.AddComponent<Image>().color = new Color(0.01f, 0.015f, 0.04f, 0.97f);   // over the main menu, takes the touches
+        box.gameObject.AddComponent<Image>().color = new Color(0.01f, 0.015f, 0.04f, 0.55f);   // G9b: the city shows through; takes the touches
 
         TextMeshProUGUI title = Label(box, "CHOOSE YOUR CHARACTER", 60f, Color.white, TextAlignmentOptions.Center);
-        title.characterSpacing = 12f;
+        title.characterSpacing = 18f; title.fontStyle = FontStyles.Bold;                   // G9b: the title screen's look
         Place(title.rectTransform, new Vector2(0f, 425f), new Vector2(1600f, 76f));
-        TextMeshProUGUI sub = Label(box, story ? "NEW GAME" : "FREE ROAM", 26f, Dim, TextAlignmentOptions.Center);
+        TextMeshProUGUI sub = Label(box, story ? "NEW GAME" : "FREE ROAM", 26f, new Color(1f, 0.6f, 0.16f), TextAlignmentOptions.Center);
         sub.characterSpacing = 12f;
         Place(sub.rectTransform, new Vector2(0f, 370f), new Vector2(1400f, 40f));
 
@@ -67,7 +67,7 @@ public partial class LundunStoryUI
         RectTransform panel = Rect("Preview", box);
         Place(panel, new Vector2(-320f, -42f), new Vector2(600f, 700f));   // (fits a wide phone: about ±490 tall)
         Image pi = panel.gameObject.AddComponent<Image>();
-        pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = Ink;
+        pi.sprite = LundunHudArt.Panel; pi.type = Image.Type.Sliced; pi.pixelsPerUnitMultiplier = 0.35f; pi.color = new Color(Ink.r, Ink.g, Ink.b, 0.82f);
         RectTransform view = Rect("View", panel);
         view.anchorMin = new Vector2(0f, 0.31f); view.anchorMax = new Vector2(1f, 1f);
         view.offsetMin = new Vector2(12f, 0f); view.offsetMax = new Vector2(-12f, -12f);
@@ -109,7 +109,11 @@ public partial class LundunStoryUI
         selectNote = Label(box, "", 24f, Dim, TextAlignmentOptions.Center);
         Place(selectNote.rectTransform, new Vector2(365f, -340f), new Vector2(700f, 34f));
 
-        Button(box, "BACK", new Vector2(210f, -410f), new Vector2(290f, 92f), new Color(1f, 1f, 1f, 0.12f), CloseCharacterSelect);
+        Button(box, "BACK", new Vector2(210f, -410f), new Vector2(290f, 92f), new Color(1f, 1f, 1f, 0.12f), () =>
+        {
+            CloseCharacterSelect(true);
+            if (selectBack != null) selectBack();                  // G9b: back to the title screen, or the "start again?" box
+        });
         Button(box, story ? "START" : "PLAY", new Vector2(520f, -410f), new Vector2(290f, 92f), Accent, StartWithCharacter);
 
         Choose(picked, false);

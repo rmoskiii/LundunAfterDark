@@ -187,11 +187,39 @@ public partial class LundunSettings : MonoBehaviour
         return !string.IsNullOrEmpty(m) ? m : "SAVE CLIP keeps the last 15 s before you paused. Tip: RADIO STREAMER-SAFE keeps the music clip-safe.";
     }
 
+    /// G9b: Settings from the title screen's button: the same menu (the game's controls are locked there, so Open would
+    /// refuse), without the pause button or NEW GAME, kept on screen while the HUD's hidden. Resume hands back.
+    public void OpenFromTitle()
+    {
+        if (IsOpen || menu == null) return;
+        fromTitle = true;
+        LundunHudSwitch.Hold(canvasGo.GetComponent<Canvas>());
+        if (pauseButton != null) pauseButton.gameObject.SetActive(false);
+        if (switchLabel != null) switchLabel.transform.parent.gameObject.SetActive(false);
+        IsOpen = true;
+        prevTimeScale = Time.timeScale > 0f ? Time.timeScale : 1f;
+        Time.timeScale = 0f;
+        menu.SetActive(true);
+        FitPanel();
+        if (fpsNote != null) fpsNote.text = FpsNoteText();
+        if (footageButton != null) footageButton.gameObject.SetActive(false);
+        if (shareButton != null) shareButton.gameObject.SetActive(false);
+        RefreshButtons();
+    }
+    private bool fromTitle;
+
     public void Resume()
     {
         if (!IsOpen) return;
         IsOpen = false;
         menu.SetActive(false);
+        if (fromTitle)
+        {
+            fromTitle = false;
+            if (pauseButton != null) pauseButton.gameObject.SetActive(true);
+            if (switchLabel != null) switchLabel.transform.parent.gameObject.SetActive(true);
+            LundunHudSwitch.Release(canvasGo.GetComponent<Canvas>());
+        }
         Time.timeScale = prevTimeScale;
         AudioListener.pause = false;
         LundunHaptics.Light();

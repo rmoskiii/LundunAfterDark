@@ -223,7 +223,7 @@ public class LundunTutorial : MonoBehaviour
         vehicles = FindAnyObjectByType<VehicleSystem>();
         cam = FindAnyObjectByType<CameraFollow>();
         if (player == null || LundunHud.Instance == null) { startAt = Time.unscaledTime + 1f; return; }
-        if (Time.timeScale == 0f || (LundunSettings.Instance != null && LundunSettings.Instance.IsOpen)) { startAt = Time.unscaledTime + 0.5f; return; }
+        if (Time.timeScale == 0f || LundunTitleScreen.Showing || (LundunSettings.Instance != null && LundunSettings.Instance.IsOpen)) { startAt = Time.unscaledTime + 0.5f; return; }   // G9b: not under the title
         wanted = false;
         BuildSteps();
         if (ui == null) BuildUI();

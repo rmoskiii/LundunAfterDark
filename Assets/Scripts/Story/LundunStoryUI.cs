@@ -50,7 +50,8 @@ public partial class LundunStoryUI : MonoBehaviour
             if (GetComponent<LundunPhone>() == null) gameObject.AddComponent<LundunPhone>();        // phone calls
             if (GetComponent<LundunOneWorld>() == null) gameObject.AddComponent<LundunOneWorld>();  // G9a: skip tutorial, the city's yours, nudges
         }
-        if (LundunGame.ShowStartMenu) OpenMenu();
+        // G9b: the title screen (drone over the city, START GAME / CONTINUE) instead of the old menu panel
+        if (LundunGame.ShowStartMenu && GetComponent<LundunTitleScreen>() == null) gameObject.AddComponent<LundunTitleScreen>();
     }
 
     void Update()
@@ -106,43 +107,44 @@ public partial class LundunStoryUI : MonoBehaviour
         popupUntil = Time.unscaledTime + 2.6f;
     }
 
-    // ------------------------------------------------------------------ the start menu
-    void OpenMenu()
+    // ------------------------------------------------------------------ the menu canvas (G9b: the character screen, NEW GAME)
+    /// An empty full-screen canvas for the character screen or the "start again?" box. pause: freeze the game and hide
+    /// the HUD (NEW GAME from the pause menu); from the title screen the drone keeps flying behind it.
+    void MakeMenu(bool pause)
     {
+        if (menuCanvas != null) return;
         menuOpen = true;
-        timeScaleBefore = Time.timeScale > 0f ? Time.timeScale : 1f;
-        Time.timeScale = 0f;
-        menuCanvas = MakeCanvas("LundunStartMenu", 95);
-        RectTransform root = (RectTransform)menuCanvas.transform;
-        Image dim = Stretch(Rect("Dim", root)).gameObject.AddComponent<Image>();
-        dim.color = new Color(0.01f, 0.015f, 0.04f, 0.9f);            // blocks touches to the game underneath
-
-        TextMeshProUGUI title = Label(root, "LUNDUN AFTER DARK", 86f, Color.white, TextAlignmentOptions.Center);
-        title.characterSpacing = 14f;
-        Place(title.rectTransform, new Vector2(0f, 330f), new Vector2(1600f, 110f));
-        TextMeshProUGUI sub = Label(root, "MAIN MENU", 30f, Dim, TextAlignmentOptions.Center);
-        sub.characterSpacing = 12f;
-        Place(sub.rectTransform, new Vector2(0f, 250f), new Vector2(1400f, 50f));
-
-        bool hasStory = LundunStory.Exists;
-        if (hasStory)
+        menuPaused = pause;
+        if (pause)
         {
-            LundunStoryData d = LundunStory.Data;
-            Choice(root, "CONTINUE", LundunWallet.Format(d.money) + " · " + d.missionsDone + " of 12 story missions done", 40f, true,
-                   () => Pick(LundunGame.Mode.Story, false));
+            timeScaleBefore = Time.timeScale > 0f ? Time.timeScale : 1f;
+            Time.timeScale = 0f;
         }
-        else
-            Choice(root, "START", "Lundun's yours. The story's there when you want it.", 40f, true,
-                   () => OpenCharacterSelect(LundunGame.Mode.Story));
+        menuCanvas = MakeCanvas("LundunStartMenu", 96);
+        menuCanvas.AddComponent<LundunHudSwitch.Keep>();
+        LundunHudSwitch.Hide(this);
+    }
+    private bool menuPaused;
+    private System.Action selectBack;                       // G9b: where BACK on the character screen goes
+
+    /// G9b: START GAME on the title screen: the character screen over the drone shot. back: BACK was pressed.
+    public static void OpenNewGame(System.Action back)
+    {
+        LundunStoryUI ui = FindAnyObjectByType<LundunStoryUI>();
+        if (ui == null) return;
+        ui.MakeMenu(false);
+        ui.selectBack = () => { ui.CloseMenu(); if (back != null) back(); };
+        ui.OpenCharacterSelect(LundunGame.Mode.Story);
     }
 
-    /// G9a: NEW GAME from the pause menu: the start menu comes up with "start again?" over it (BACK leaves it as it was).
+    /// G9a: NEW GAME from the pause menu: "start again?" (BACK closes it, START AGAIN goes to the character screen).
     public static void AskNewGame()
     {
         LundunStoryUI ui = FindAnyObjectByType<LundunStoryUI>();
         if (ui == null) return;
-        if (!LundunStory.Exists) { if (ui.menuCanvas == null) ui.OpenMenu(); return; }
-        if (ui.menuCanvas == null) ui.OpenMenu();
+        ui.MakeMenu(true);
+        ui.selectBack = () => { if (ui.confirm != null) ui.confirm.SetActive(true); else ui.CloseMenu(); };
+        if (!LundunStory.Exists) { ui.OpenCharacterSelect(LundunGame.Mode.Story); return; }
         ui.Confirm();
     }
 
@@ -166,7 +168,7 @@ public partial class LundunStoryUI : MonoBehaviour
         w.textWrappingMode = TextWrappingModes.Normal;
         Place(w.rectTransform, new Vector2(0f, 50f), new Vector2(860f, 100f));
         Button(panel, "START AGAIN", new Vector2(-220f, -130f), new Vector2(400f, 96f), Accent, () => OpenCharacterSelect(LundunGame.Mode.Story));   // Phase 2: pick who first; the wipe happens on START STORY
-        Button(panel, "BACK", new Vector2(220f, -130f), new Vector2(400f, 96f), new Color(1f, 1f, 1f, 0.12f), () => confirm.SetActive(false));
+        Button(panel, "BACK", new Vector2(220f, -130f), new Vector2(400f, 96f), new Color(1f, 1f, 1f, 0.12f), () => CloseMenu());
     }
 
     void Pick(LundunGame.Mode mode, bool newStory)
@@ -198,7 +200,10 @@ public partial class LundunStoryUI : MonoBehaviour
     {
         menuOpen = false;
         if (menuCanvas != null) Destroy(menuCanvas);
-        Time.timeScale = timeScaleBefore;
+        menuCanvas = null; confirm = null; selectBack = null;
+        if (menuPaused) Time.timeScale = timeScaleBefore;
+        menuPaused = false;
+        LundunHudSwitch.Show(this);
     }
 
     // ------------------------------------------------------------------ helpers

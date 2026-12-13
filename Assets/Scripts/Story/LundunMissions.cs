@@ -270,7 +270,8 @@ public class LundunMissions : MonoBehaviour
             { Destroy(g); leftovers.RemoveAt(i); }
         }
 
-        if (run == null) { LundunCrew.HangBack = false; pendingFail = null; WatchStarts(); return; }
+        // G9b: nothing starts under the title screen (James loads beside One Last Favour's marker)
+        if (run == null) { LundunCrew.HangBack = false; pendingFail = null; if (!LundunTitleScreen.Showing) WatchStarts(); return; }
         if (pendingFail != null && run.failed == null) { run.Fail(pendingFail); pendingFail = null; EndAttempt(); return; }
         if (run.failed != null) { if (!failShown && !VehicleSystem.Locked && !Dead()) ShowFail(); return; }
 

@@ -41,7 +41,7 @@ public class LundunOneWorld : MonoBehaviour
 
     void Update()
     {
-        if (!LundunGame.IsStory || canvas == null) return;
+        if (!LundunGame.IsStory || canvas == null || LundunTitleScreen.Showing) return;
         LundunMissionRun run = LundunMissions.CurrentRun;
 
         // SKIP TUTORIAL
