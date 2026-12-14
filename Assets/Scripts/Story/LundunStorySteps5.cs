@@ -54,16 +54,18 @@ public struct LundunReply
     public LundunReply(LundunTone t, string say) { tone = t; text = say; }
 }
 
-/// S5: what James says back. The game pauses on what was said to him and his three answers (calm, firm, hot-headed:
-/// in whatever order the mission lists them) and FIGHT. picked gets the tone, or −1 for FIGHT. His answer is then said
-/// out loud.
+/// S5: what James says back: his three answers (calm, firm, hot-headed: in whatever order the mission lists them) and
+/// FIGHT. picked gets the tone, or −1 for FIGHT. His answer is then said out loud.
+/// G9d: asked in the scene (LundunCinema.Choose): who said it and what, over the slowed game; a 12 s timer picks the
+/// calm answer.
 public class LundunReplies : LundunStep
 {
     public const int Fight = -1;
     readonly string who, line;
     readonly LundunReply[] replies;
     readonly Action<int> picked;
-    GameObject ui; bool chosen; float before = 1f, sayUntil; string said;
+    bool chosen; float sayUntil; string said;
+    const float Seconds = 12f;
 
     public LundunReplies(string speaker, string theyLine, LundunReply[] answers, Action<int> onPick)
     {
@@ -74,9 +76,15 @@ public class LundunReplies : LundunStep
     {
         chosen = false; said = null;
         LundunMissions.Say(null, null, 0f);
-        before = Time.timeScale > 0f ? Time.timeScale : 1f;
-        Time.timeScale = 0f;
-        Build();
+        var options = new System.Collections.Generic.List<LundunCinema.Option>();
+        int calm = 0;
+        for (int i = 0; i < replies.Length; i++)
+        {
+            options.Add(new LundunCinema.Option(ToneTag(replies[i].tone) + replies[i].text) { height = 84f });
+            if (replies[i].tone == LundunTone.Calm) calm = i;
+        }
+        options.Add(new LundunCinema.Option("FIGHT") { colour = new Color(0.62f, 0.12f, 0.1f, 0.95f), height = 80f });
+        LundunCinema.Choose(who, LundunMissions.ColourOf(who), "\u201C" + line + "\u201D", options, Seconds, calm, i => Pick(i < replies.Length ? i : -1));
     }
 
     public override bool Tick(LundunMissionRun run)
@@ -86,45 +94,15 @@ public class LundunReplies : LundunStep
         return Time.time >= sayUntil;
     }
 
-    public override void End(LundunMissionRun run)
-    {
-        if (ui != null) Object.Destroy(ui);
-        if (Time.timeScale == 0f) Time.timeScale = before;
-    }
+    public override void End(LundunMissionRun run) { LundunCinema.EndChoice(); }
 
     void Pick(int i)
     {
         if (chosen) return;
         chosen = true;
-        if (ui != null) Object.Destroy(ui);
-        Time.timeScale = before;
-        LundunHaptics.Light();
         said = i >= 0 ? replies[i].text : null;
         sayUntil = Time.time + 0.4f;
         if (picked != null) picked(i >= 0 ? (int)replies[i].tone : Fight);
-    }
-
-    void Build()
-    {
-        ui = new GameObject("LundunReplies", typeof(RectTransform));
-        Canvas cv = ui.AddComponent<Canvas>(); cv.renderMode = RenderMode.ScreenSpaceOverlay; cv.sortingOrder = 80;
-        CanvasScaler sc = ui.AddComponent<CanvasScaler>();
-        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = 0.5f;
-        ui.AddComponent<GraphicRaycaster>();
-        RectTransform root = (RectTransform)ui.transform;
-        Image dim = LundunUIBits.Box(root, "Dim", Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.5f));
-        RectTransform dr = dim.rectTransform; dr.anchorMin = Vector2.zero; dr.anchorMax = Vector2.one; dr.offsetMin = dr.offsetMax = Vector2.zero;
-        Color c = LundunMissions.ColourOf(who);
-        LundunUIBits.Label(root, "<color=#" + ColorUtility.ToHtmlStringRGB(c) + ">" + who + "</color>\n" + line, 38f, new Vector2(0f, 330f), new Vector2(1500f, 150f));
-        LundunUIBits.Label(root, "WHAT DO YOU SAY?", 26f, new Vector2(0f, 215f), new Vector2(900f, 50f)).color = new Color(1f, 0.66f, 0.18f);
-        for (int i = 0; i < replies.Length; i++)
-        {
-            int idx = i;
-            LundunUIBits.Button(root, ToneTag(replies[i].tone) + replies[i].text, new Vector2(0f, 110f - i * 132f), new Vector2(1240f, 112f), 32f,
-                                new Color(0.1f, 0.14f, 0.26f, 0.95f), () => Pick(idx));
-        }
-        LundunUIBits.Button(root, "FIGHT", new Vector2(0f, 110f - replies.Length * 132f - 20f), new Vector2(420f, 100f), 36f,
-                            new Color(0.62f, 0.12f, 0.1f, 0.95f), () => Pick(-1));
     }
 
     /// Phase 5 (C2): a small tone label in front of each answer (CALM, FIRM, HOT), so the player learns that tone matters.

@@ -442,40 +442,32 @@ public class M12LundunAfterDark : LundunMission
     }
 }
 
-/// S9b: a full-screen card (black, a title, a few lines), there until it's tapped: the Chapter 2 teaser.
+/// S9b: a title and a few lines (the Chapter 2 ending, TO BE CONTINUED).
+/// G9d: no longer a black page: a caption over the live scene (LundunCinema.Caption): the bars, the HUD away, the scene
+/// darkened under the words. It moves on by itself once there's been time to read it (or tap, after 2 s).
 public class LundunCard : LundunStep
 {
     readonly string title, body;
     readonly System.Func<string> bodyNow;            // Phase 5 (A2): words that depend on what happened (M05: paid or promised)
-    GameObject ui;
+    float until;
     bool tapped;
-    float shown;
 
     public LundunCard(string heading, string text) { title = heading; body = text; objective = ""; }
     public LundunCard(string heading, System.Func<string> text) { title = heading; bodyNow = text; objective = ""; }
 
     public override void Begin(LundunMissionRun run)
     {
-        tapped = false; shown = Time.unscaledTime;
-        ui = new GameObject("LundunCard", typeof(RectTransform));
-        Canvas cv = ui.AddComponent<Canvas>(); cv.renderMode = RenderMode.ScreenSpaceOverlay; cv.sortingOrder = 85;
-        CanvasScaler sc = ui.AddComponent<CanvasScaler>();
-        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = 0.5f;
-        ui.AddComponent<GraphicRaycaster>();
-        RectTransform root = (RectTransform)ui.transform;
-        Image bg = LundunUIBits.Box(root, "Black", Vector2.zero, Vector2.zero, new Color(0.01f, 0.01f, 0.02f, 0.97f));
-        RectTransform br = bg.rectTransform; br.anchorMin = Vector2.zero; br.anchorMax = Vector2.one; br.offsetMin = br.offsetMax = Vector2.zero;
-        Button b = bg.gameObject.AddComponent<Button>(); b.targetGraphic = bg;
-        b.onClick.AddListener(() => { if (Time.unscaledTime - shown > 2f) tapped = true; });
-        TextMeshProUGUI t = LundunUIBits.Label(root, title, 96f, new Vector2(0f, 230f), new Vector2(1600f, 130f));
-        t.color = new Color(1f, 0.66f, 0.18f); t.characterSpacing = 20f;
-        TextMeshProUGUI m = LundunUIBits.Label(root, bodyNow != null ? bodyNow() : body, 36f, new Vector2(0f, -30f), new Vector2(1400f, 380f));
-        m.fontStyle = FontStyles.Normal; m.color = new Color(1f, 1f, 1f, 0.9f);
-        TextMeshProUGUI tap = LundunUIBits.Label(root, "TAP TO CONTINUE", 26f, new Vector2(0f, -400f), new Vector2(800f, 50f));
-        tap.color = new Color(1f, 1f, 1f, 0.5f);
-        LundunHaptics.Medium();
+        string words = bodyNow != null ? bodyNow() : body;
+        LundunCinema.Caption(title, words, 0.6f);
+        until = Time.unscaledTime + Mathf.Clamp(2.5f + words.Length * 0.055f, 5f, 14f);
+        tapped = false;
     }
 
-    public override bool Tick(LundunMissionRun run) { return tapped; }
-    public override void End(LundunMissionRun run) { if (ui != null) Object.Destroy(ui); }
+    public override bool Tick(LundunMissionRun run)
+    {
+        if (LundunCinema.CaptionTapped) tapped = true;
+        LundunCinema.CaptionTapHint(Time.unscaledTime > until - 3f);
+        return tapped || Time.unscaledTime >= until;
+    }
+    public override void End(LundunMissionRun run) { LundunCinema.HideCaption(); }
 }

@@ -178,12 +178,15 @@ public class LundunTalkPick : LundunStep
     public override void End(LundunMissionRun run) { LundunMissions.Say(null, null, 0f); }
 }
 
-/// S4: a choice. The game pauses and two big buttons come up; the first can cost money (greyed out if James can't
-/// afford it). Saved as a flag ("<key>:a" or "<key>:b"), so later scenes can react to it (S5).
+/// S4: a choice: two options, the first can cost money (greyed out if James can't afford it). Saved as a flag
+/// ("<key>:a" or "<key>:b"), so later scenes can react to it (S5).
+/// G9d: asked in the scene (LundunCinema.Choose): the bars, the game slowed right down, the options at the bottom, and
+/// a 15 s timer that picks the second (the one that costs nothing).
 public class LundunChoice : LundunStep
 {
     readonly string title, a, b, key; readonly long cost;
-    GameObject ui; bool picked; float before = 1f;
+    bool picked;
+    const float Seconds = 15f;
     public LundunChoice(string question, string first, long firstCosts, string second, string flagKey)
     {
         title = question; a = first; cost = firstCosts; b = second; key = flagKey;
@@ -196,74 +199,26 @@ public class LundunChoice : LundunStep
         picked = false;
         LundunStoryData d = LundunStory.Data;
         if (d != null && (d.flags.Contains(key + ":a") || d.flags.Contains(key + ":b"))) { d.flags.Remove(key + ":a"); d.flags.Remove(key + ":b"); }   // a replay chooses again
-        before = Time.timeScale > 0f ? Time.timeScale : 1f;
-        Time.timeScale = 0f;
-        Build();
+        bool afford = cost <= 0 || LundunWallet.CanAfford(cost);
+        var options = new System.Collections.Generic.List<LundunCinema.Option>
+        {
+            new LundunCinema.Option(a + (cost > 0 ? "   <size=70%>" + LundunWallet.Format(cost) + (afford ? "" : " · you've only got " + LundunWallet.Format(LundunWallet.Cash)) + "</size>" : ""))
+                { colour = new Color(0.62f, 0.4f, 0.08f, 0.95f), enabled = afford },
+            new LundunCinema.Option(b) { colour = new Color(0.12f, 0.2f, 0.42f, 0.95f) },
+        };
+        LundunCinema.Choose("", Color.white, title, options, Seconds, 1, i => Choose(i == 0));
     }
 
     public override bool Tick(LundunMissionRun run) { return picked; }
-    public override void End(LundunMissionRun run) { if (ui != null) Object.Destroy(ui); if (Time.timeScale == 0f) Time.timeScale = before; }
+    public override void End(LundunMissionRun run) { LundunCinema.EndChoice(); }
 
     void Choose(bool first)
     {
         if (picked) return;
-        if (first && cost > 0 && !LundunWallet.CanAfford(cost)) return;
+        if (first && cost > 0 && !LundunWallet.CanAfford(cost)) first = false;
         picked = true;
         if (first && cost > 0) LundunWallet.Pay(cost, title);
         LundunStoryData d = LundunStory.Data;
         if (d != null) { d.flags.Add(key + (first ? ":a" : ":b")); LundunStory.MarkDirty(); }
-        if (ui != null) Object.Destroy(ui);
-        Time.timeScale = before;
-        LundunHaptics.Light();
-    }
-
-    void Build()
-    {
-        ui = new GameObject("LundunChoice", typeof(RectTransform));
-        Canvas cv = ui.AddComponent<Canvas>(); cv.renderMode = RenderMode.ScreenSpaceOverlay; cv.sortingOrder = 80;
-        CanvasScaler sc = ui.AddComponent<CanvasScaler>();
-        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = 0.5f;
-        ui.AddComponent<GraphicRaycaster>();
-        RectTransform root = (RectTransform)ui.transform;
-        Image dim = Box(root, "Dim", Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.55f));
-        RectTransform dr = dim.rectTransform; dr.anchorMin = Vector2.zero; dr.anchorMax = Vector2.one; dr.offsetMin = dr.offsetMax = Vector2.zero;
-        TextMeshProUGUI q = Label(root, title, 44f, new Vector2(0f, 170f), new Vector2(1400f, 90f));
-        q.color = new Color(1f, 0.66f, 0.18f);
-        bool afford = cost <= 0 || LundunWallet.CanAfford(cost);
-        Button(root, a + (cost > 0 ? "\n<size=65%>" + LundunWallet.Format(cost) + (afford ? "" : " · you've only got " + LundunWallet.Format(LundunWallet.Cash)) + "</size>" : ""),
-               new Vector2(-330f, -10f), afford ? new Color(0.62f, 0.4f, 0.08f, 0.95f) : new Color(0.25f, 0.25f, 0.27f, 0.9f), () => Choose(true));
-        Button(root, b, new Vector2(330f, -10f), new Color(0.12f, 0.2f, 0.42f, 0.95f), () => Choose(false));
-    }
-
-    static Image Box(RectTransform parent, string name, Vector2 at, Vector2 size, Color c)
-    {
-        GameObject g = new GameObject(name, typeof(RectTransform));
-        g.transform.SetParent(parent, false);
-        RectTransform r = (RectTransform)g.transform;
-        r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f); r.anchoredPosition = at; r.sizeDelta = size;
-        Image i = g.AddComponent<Image>(); i.color = c;
-        return i;
-    }
-
-    static TextMeshProUGUI Label(RectTransform parent, string text, float size, Vector2 at, Vector2 box)
-    {
-        GameObject g = new GameObject("Text", typeof(RectTransform));
-        g.transform.SetParent(parent, false);
-        RectTransform r = (RectTransform)g.transform;
-        r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f); r.anchoredPosition = at; r.sizeDelta = box;
-        TextMeshProUGUI t = g.AddComponent<TextMeshProUGUI>();
-        if (LundunHud.Instance != null && LundunHud.Instance.FontAsset != null) t.font = LundunHud.Instance.FontAsset;
-        t.text = text; t.fontSize = size; t.alignment = TextAlignmentOptions.Center; t.color = Color.white; t.fontStyle = FontStyles.Bold;
-        t.raycastTarget = false; t.richText = true; t.textWrappingMode = TextWrappingModes.Normal;
-        return t;
-    }
-
-    static void Button(RectTransform parent, string text, Vector2 at, Color c, Action click)
-    {
-        Image img = Box(parent, "Choice", at, new Vector2(600f, 200f), c);
-        Button btn = img.gameObject.AddComponent<Button>(); btn.targetGraphic = img; btn.onClick.AddListener(() => click());
-        img.gameObject.AddComponent<LundunPressFX>();
-        TextMeshProUGUI t = Label((RectTransform)img.transform, text, 40f, Vector2.zero, new Vector2(560f, 180f));
-        t.rectTransform.anchorMin = t.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
     }
 }

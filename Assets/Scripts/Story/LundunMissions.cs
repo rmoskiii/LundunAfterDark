@@ -664,19 +664,72 @@ public class LundunMissions : MonoBehaviour
                             new Color(0.35f, 0.95f, 0.45f), sub, pay, 4.5f);
         LundunHaptics.Medium();
         RefreshStarts();                                                       // S3: the next mission's marker
-        StartCoroutine(AfterPass());
+        StartCoroutine(AfterPass(m, first));
     }
 
     // ------------------------------------------------------------------ G9c: after a pass, the next one rings
     private LundunMission goNow;
     private float goNowUntil, goNowHeld;
-    const float RingAfter = 7f, GoNowFor = 20f, GoNowHold = 0.6f;
+    const float RingAfter = 7f, GoNowFor = 20f, GoNowHold = 0.6f, BannerSeconds = 4.8f;
+
+    /// G9d: missions that carry straight on from the one before (the same night, the next morning): the next mission's
+    /// id, the caption over black, and the hour to set ("" leaves the clock alone). Change the pairs here.
+    static readonly Dictionary<string, string[]> Chains = new Dictionary<string, string[]>
+    {
+        { "m02_easy_money",     new[] { "m03_no_way_home",       "MOMENTS LATER",    "" } },
+        { "m07_home_turf",      new[] { "m08_blood_is_thicker",  "LATER THAT NIGHT", "" } },
+        { "m09_paper_trail",    new[] { "m10_open_for_business", "THE NEXT MORNING", "9.5" } },
+        { "m11_family_meeting", new[] { "m12_lundun_after_dark", "THAT NIGHT",       "21.5" } },
+    };
+
+    /// G9d: the chapter titles, after the last mission of the chapter before (Chapter 3's is M05's own preview).
+    static readonly Dictionary<string, string[]> ChapterAfter = new Dictionary<string, string[]>
+    {
+        { "m03_no_way_home",      new[] { "CHAPTER 2", "RUNNER",    "Trusted with jobs. Owes a favour." } },
+        { "m08_blood_is_thicker", new[] { "CHAPTER 4", "OPERATOR",  "He plans. The family follows." } },
+        { "m11_family_meeting",   new[] { "CHAPTER 5", "KINGMAKER", "Everyone waits on his call." } },
+    };
+
+    /// Black, the caption, the clock moved on if it says, then the next mission starts beside its giver.
+    System.Collections.IEnumerator RollOn(LundunMission next, string caption, string hour)
+    {
+        goNow = null;
+        yield return LundunCinema.Black(true, 0.6f);                          // to black
+        LundunCinema.Caption("", "<size=180%><b>" + caption + "</b></size>", 1f); // the words, on black (under the fade)
+        float h;
+        if (!string.IsNullOrEmpty(hour) && float.TryParse(hour, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out h) && LundunClock.Instance != null)
+            LundunClock.Instance.SetHour(h);
+        yield return LundunCinema.Black(false, 0.35f);                         // the words fade up
+        yield return new WaitForSecondsRealtime(2.2f);
+        yield return LundunCinema.Black(true, 0.3f);                           // and away
+        LundunCinema.HideCaption();
+        yield return GoTo(next, true);                                         // James by the giver; the mission begins
+        yield return LundunCinema.Black(false, 0.5f);
+    }
 
     /// A few seconds after MISSION PASSED (once the banner's gone and you're still free), whoever has the next mission
     /// rings: the GPS route goes on, and for a while HOLD: GO NOW takes you straight there. Or just carry on.
-    System.Collections.IEnumerator AfterPass()
+    /// G9d: the first time through, a chapter's last mission is followed by the next chapter's title, and a story beat
+    /// that carries straight on rolls into the next mission (Chains).
+    System.Collections.IEnumerator AfterPass(LundunMission passed, bool first)
     {
-        yield return new WaitForSecondsRealtime(RingAfter);
+        yield return new WaitForSecondsRealtime(BannerSeconds);
+        while (Time.timeScale == 0f || LundunCinema.BannerShowing) yield return null;
+        if (run != null) yield break;
+        string[] ch;
+        if (first && ChapterAfter.TryGetValue(passed.Id, out ch) && !Dead())
+        {
+            LundunMission nx = NextUp();
+            Vector3 over = nx != null ? LundunMissionRun.Ground(nx.StartAt) : (LundunMissionRun.James() != null ? LundunMissionRun.James().position : Vector3.zero);
+            yield return LundunCinema.Chapter(ch[0], ch[1], ch[2], over);
+        }
+        string[] chain;
+        if (first && Chains.TryGetValue(passed.Id, out chain) && run == null && !Dead())
+        {
+            LundunMission nx = NextUp();
+            if (nx != null && nx.Id == chain[0] && nx.Available(LundunStory.Data)) { yield return RollOn(nx, chain[1], chain[2]); yield break; }
+        }
+        yield return new WaitForSecondsRealtime(RingAfter - BannerSeconds);
         while (Time.timeScale == 0f || LundunCinema.BannerShowing) yield return null;
         if (run != null) yield break;
         LundunMission n = NextUp();

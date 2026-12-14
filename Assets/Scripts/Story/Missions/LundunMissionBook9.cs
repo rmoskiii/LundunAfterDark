@@ -483,9 +483,8 @@ public class LundunScoutPad : MonoBehaviour, IDragHandler
 public class LundunWayIn : LundunStep
 {
     readonly bool favour, tayo;
-    GameObject ui;
     bool picked;
-    float before = 1f;
+    const float Seconds = 20f;                    // G9d: in the scene; the timer goes up the scaffolding
 
     public LundunWayIn(bool hollisFavour, bool tayoFree) { favour = hollisFavour; tayo = tayoFree; objective = "Choose your way in"; }
 
@@ -494,13 +493,11 @@ public class LundunWayIn : LundunStep
         picked = false;
         LundunStoryData d = LundunStory.Data;
         if (d != null) for (int i = 0; i < 4; i++) d.flags.Remove("m11:way:" + i);        // a replay chooses again
-        before = Time.timeScale > 0f ? Time.timeScale : 1f;
-        Time.timeScale = 0f;
         Build();
     }
 
     public override bool Tick(LundunMissionRun run) { return picked; }
-    public override void End(LundunMissionRun run) { if (ui != null) Object.Destroy(ui); if (Time.timeScale == 0f) Time.timeScale = before; }
+    public override void End(LundunMissionRun run) { LundunCinema.EndChoice(); }
 
     void Pick(int way)
     {
@@ -508,24 +505,10 @@ public class LundunWayIn : LundunStep
         picked = true;
         LundunStoryData d = LundunStory.Data;
         if (d != null) { d.flags.Add("m11:way:" + way); LundunStory.MarkDirty(); }
-        if (ui != null) Object.Destroy(ui);
-        Time.timeScale = before;
-        LundunHaptics.Light();
     }
 
     void Build()
     {
-        ui = new GameObject("LundunWayIn", typeof(RectTransform));
-        Canvas cv = ui.AddComponent<Canvas>(); cv.renderMode = RenderMode.ScreenSpaceOverlay; cv.sortingOrder = 80;
-        CanvasScaler sc = ui.AddComponent<CanvasScaler>();
-        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize; sc.referenceResolution = new Vector2(1920, 1080); sc.matchWidthOrHeight = 0.5f;
-        ui.AddComponent<GraphicRaycaster>();
-        RectTransform root = (RectTransform)ui.transform;
-        Image dim = LundunUIBits.Box(root, "Dim", Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.6f));
-        RectTransform dr = dim.rectTransform; dr.anchorMin = Vector2.zero; dr.anchorMax = Vector2.one; dr.offsetMin = dr.offsetMax = Vector2.zero;
-        TextMeshProUGUI q = LundunUIBits.Label(root, "How do you get into the palace?", 44f, new Vector2(0f, 300f), new Vector2(1400f, 80f));
-        q.color = new Color(1f, 0.66f, 0.18f);
-        LundunUIBits.Label(root, "The finale goes in this way", 24f, new Vector2(0f, 250f), new Vector2(1200f, 40f)).color = new Color(1f, 1f, 1f, 0.7f);
         List<string> labels = new List<string>
         {
             "UP THE SCAFFOLDING\n<size=60%>onto the roof, in through the top. A climb, few guards</size>",
@@ -534,15 +517,16 @@ public class LundunWayIn : LundunStep
             "THE LOOSE RAILING\n<size=60%>across the forecourt in the dark. Quick, but open ground</size>",
         };
         if (tayo) labels.Add("TAYO'S STAFF PASSES\n<size=60%>walk in the front door as a waiter. The easy way</size>");
-        float y = 150f;
+        var options = new List<LundunCinema.Option>();
         for (int i = 0; i < labels.Count; i++)
         {
-            int way = i;
-            bool shut = way == 1 && favour;
-            LundunUIBits.Button(root, labels[i], new Vector2(0f, y), new Vector2(980f, 112f), 34f,
-                shut ? new Color(0.25f, 0.25f, 0.27f, 0.9f) : way == 3 ? new Color(0.12f, 0.35f, 0.2f, 0.95f) : new Color(0.12f, 0.2f, 0.42f, 0.95f),
-                () => { if (!shut) Pick(way); else LundunHaptics.Light(); });
-            y -= 128f;
+            bool shut = i == 1 && favour;
+            options.Add(new LundunCinema.Option(labels[i])
+            {
+                height = 100f, enabled = !shut,
+                colour = i == 3 ? new Color(0.12f, 0.35f, 0.2f, 0.95f) : new Color(0.12f, 0.2f, 0.42f, 0.95f),
+            });
         }
+        LundunCinema.Choose("THE FINALE GOES IN THIS WAY", new Color(1f, 1f, 1f, 0.7f), "How do you get into the palace?", options, Seconds, 0, Pick);
     }
 }
