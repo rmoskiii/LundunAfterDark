@@ -79,6 +79,7 @@ public class CarController : MonoBehaviour
 
     void Awake()
     {
+        rb = GetComponent<Rigidbody>();   // here as well as in Start: staged cars are switched off before Start runs, but their lamps and effects still read Speed
         if (GetComponent<LundunCarFX>() == null) gameObject.AddComponent<LundunCarFX>();   // V1: wheels, engine, skids
     }
 

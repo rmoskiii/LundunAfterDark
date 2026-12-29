@@ -572,6 +572,57 @@ public class LundunMissions : MonoBehaviour
         return true;
     }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// TEST only (not compiled into release builds): straight to any mission, from the pause menu's MISSIONS tab. Quits
+    /// the one that's on, fills in the story before it as if it had been played (missions done; choices you haven't made:
+    /// M05 pay, M07 fight, M08 let him go, M11 service gate), then starts it beside its giver. It changes this save.
+    public static bool SkipToForTest(string id)
+    {
+        LundunMissions me = Instance;
+        LundunStoryData d = LundunStory.Data;
+        if (me == null || d == null || !LundunGame.IsStory || LundunTitleScreen.Showing || Dead()) return false;
+        List<LundunMission> all = LundunMissionBook.All;
+        LundunMission m = all.Find(x => x.Id == id);
+        if (m == null) return false;
+        if (me.run != null) me.Quit();
+        me.goNow = null;
+
+        // how much of the story comes before it (a side job: the mission that opens it)
+        string opensAfter = id == "m13_kemis_deliveries" ? "m03_no_way_home" : id == "m14_prove_yourself" ? "m05_uncles_rules"
+                          : id == "m15_warehouse_9" ? "m10_open_for_business" : null;
+        int before = opensAfter == null ? all.IndexOf(m) : all.FindIndex(x => x.Id == opensAfter) + 1;
+        for (int i = 0; i < before; i++)
+        {
+            string done = "done:" + all[i].Id;
+            if (!all[i].Story || d.flags.Contains(done)) continue;
+            d.flags.Add(done); d.missionsDone++;
+        }
+        if (before >= 5 && !LundunTrust.Made("choice:m05")) d.flags.Add("choice:m05:a");
+        if (before >= 7 && !LundunTrust.Made("choice:m07")) d.flags.Add("choice:m07:b");
+        if (before >= 8 && !LundunTrust.Made("choice:m08")) d.flags.Add("choice:m08:b");
+        if (before >= 11 && M11FamilyMeeting.WayIn < 0) d.flags.Add("m11:way:1");
+        // LAGOS FOODS: smashed from the end of M08 until M10 puts it right (and puts a camera up)
+        d.flags.Remove(LundunStoryShop.SmashedFlag);
+        if (before == 8 || before == 9) d.flags.Add(LundunStoryShop.SmashedFlag);
+        if (before >= 10 && !d.flags.Contains(LundunStoryShop.CameraFlag)) d.flags.Add(LundunStoryShop.CameraFlag);
+        if (id == "m05_uncles_rules" && LundunWallet.Cash < 1000) LundunWallet.Earn(1000 - LundunWallet.Cash, "Test cash");   // so PAY can be picked
+
+        // the hour it would have had, following on from the mission before
+        foreach (string[] c in Chains.Values)
+        {
+            float h;
+            if (c[0] == id && LundunClock.Instance != null && float.TryParse(c[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out h))
+                LundunClock.Instance.SetHour(h);
+        }
+        if (LundunMissionBook.Done(d, id)) replaying.Add(id);
+        LundunTrust.Recalc(false);
+        LundunStory.Write();
+        me.RefreshStarts();
+        me.StartCoroutine(me.GoTo(m, true));
+        return true;
+    }
+#endif
+
     /// S3: start markers again, for whatever's available now (after a mission's passed).
     void RefreshStarts()
     {

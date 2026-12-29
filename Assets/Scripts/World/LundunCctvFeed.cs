@@ -695,6 +695,7 @@ public class LundunFeedCut : LundunStep
 {
     readonly Func<Vector3> lens, look, markAt;
     readonly string camName, caption, markLabel;
+    readonly Func<string> markLabelNow;              // a label that depends on what happened in the mission (M10: 4 or 7 men)
     readonly float seconds;
     readonly LundunCctvFeed.Mark mark;
     readonly Action after;
@@ -704,10 +705,10 @@ public class LundunFeedCut : LundunStep
 
     public LundunFeedCut(Func<Vector3> lensAt, Func<Vector3> lookAt, string cam, string captionText, float secs,
                          LundunCctvFeed.Mark marked = LundunCctvFeed.Mark.None, Func<Vector3> marker = null, string markText = null, Action then = null,
-                         string keepStillAs = null, bool onPhone = false)
+                         string keepStillAs = null, bool onPhone = false, Func<string> markTextNow = null)
     {
         lens = lensAt; look = lookAt; camName = cam; caption = captionText; seconds = secs;
-        mark = marked; markAt = marker; markLabel = markText; after = then; keepAs = keepStillAs; phone = onPhone;
+        mark = marked; markAt = marker; markLabel = markText; after = then; keepAs = keepStillAs; phone = onPhone; markLabelNow = markTextNow;
     }
 
     public override void Begin(LundunMissionRun run)
@@ -719,7 +720,7 @@ public class LundunFeedCut : LundunStep
 
     IEnumerator Play()
     {
-        yield return LundunCctvFeed.Scripted(lens(), look, camName, caption, seconds, mark, markAt, markLabel, keepAs, phone);
+        yield return LundunCctvFeed.Scripted(lens(), look, camName, caption, seconds, mark, markAt, markLabelNow != null ? markLabelNow() : markLabel, keepAs, phone);
         done = true;
         if (after != null) after();
     }

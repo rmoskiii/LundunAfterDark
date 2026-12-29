@@ -220,7 +220,7 @@ public class M12LundunAfterDark : LundunMission
                       new LundunLine("JAMES", "Yet.") }));
         run.Add(new LundunIf(() => tayoHanded, new LundunTalk("", new LundunLine("TAYO", "(phone) Heard you did it. Everyone's talking. I'm out of the hospital tomorrow. I'm sorry, James. For all of it."))));
         run.Add(new LundunIf(() => kemi, new LundunTalk("", new LundunLine("KEMI", "Get in. I'm driving. Let's go home."))));
-        run.Add(new LundunCard("TO BE CONTINUED", LundunChoice.Chose(Key, true)
+        run.Add(new LundunCard("TO BE CONTINUED", () => LundunChoice.Chose(Key, true)      // worked out when it shows: the choice comes after Build
             ? "Hollis is in a cell. The ledger is in the papers.\nBut page 41 is missing from what they printed.\nSomebody paid a lot to keep it that way.\n\nLundun After Dark continues..."
             : "Hollis answers to James now. The ledger is in a safe only James can open.\nOn page 41: names you know from the news. Names with their own Hollises.\nThey'll be coming for it.\n\nLundun After Dark continues..."));
     }

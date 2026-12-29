@@ -42,6 +42,9 @@ public partial class LundunSettings
         LundunStoryData d = LundunStory.Data;
         float y = 0f;
         int n = 0, shown = 0;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        if (!fromTitle) y = TestPicker();
+#endif
         foreach (LundunMission m in LundunMissionBook.All)
         {
             n++;
@@ -56,6 +59,35 @@ public partial class LundunSettings
                           : shown == 0 ? "Missions you've passed show here, with your medals and best times."
                           : "REPLAY brings its start marker back. Choose differently and the story follows.";
     }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// TEST only (not compiled into release builds): a button for every mission, above the ones you've passed
+    /// (LundunMissions.SkipToForTest). Returns where the list carries on.
+    float TestPicker()
+    {
+        TextMeshProUGUI head = Text(missionsList, "TEST: SKIP TO ANY MISSION  (changes this save)", 22, Accent);
+        Top(head.rectTransform, 0f, 34f);
+        int i = 0;
+        foreach (LundunMission m in LundunMissionBook.All)
+        {
+            int col = i % 3, line = i / 3;
+            RectTransform b = Rect("Test_" + m.Id, missionsList);
+            b.anchorMin = new Vector2(col / 3f, 1f); b.anchorMax = new Vector2((col + 1) / 3f, 1f); b.pivot = new Vector2(0.5f, 1f);
+            b.anchoredPosition = new Vector2(0f, -42f - line * 72f); b.sizeDelta = new Vector2(-10f, 64f);
+            Image bi = b.gameObject.AddComponent<Image>();
+            bi.sprite = LundunHudArt.Pill; bi.type = Image.Type.Sliced; bi.pixelsPerUnitMultiplier = 0.94f; bi.color = new Color(1f, 1f, 1f, 0.14f);
+            Button bt = b.gameObject.AddComponent<Button>(); bt.targetGraphic = bi;
+            string id = m.Id;
+            bt.onClick.AddListener(() => { if (LundunMissions.SkipToForTest(id)) Resume(); });
+            b.gameObject.AddComponent<LundunPressFX>();
+            TextMeshProUGUI t = Text(b, (i + 1).ToString("00") + "  " + m.Title.ToUpperInvariant(), 20, Color.white);
+            Stretch(t.rectTransform); t.rectTransform.offsetMin = new Vector2(10f, 0f); t.rectTransform.offsetMax = new Vector2(-10f, 0f);
+            t.enableAutoSizing = true; t.fontSizeMin = 12f; t.fontSizeMax = 20f;
+            i++;
+        }
+        return -42f - ((i + 2) / 3) * 72f - 16f;
+    }
+#endif
 
     void Row(LundunMission m, int number, float y)
     {

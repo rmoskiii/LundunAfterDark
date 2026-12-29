@@ -494,7 +494,8 @@ public class M10OpenForBusiness : LundunMission
         run.Add(new LundunFeedCut(() => LundunStoryShop.Instance != null ? LundunStoryShop.Instance.FrontLens : LundunStoryPlaces.LagosDoor + Vector3.up * 3.2f,
             () => LundunStoryShop.Instance != null ? LundunStoryShop.Instance.FrontLook : LundunStoryPlaces.LagosDoor,
             "LAGOS FOODS  ·  CAM 02  ·  SHOP FRONT", "OUR CAMERA  ·  HOLLIS'S MEN ON RYE LANE", 3.5f, LundunCctvFeed.Mark.Subject,
-            () => (LundunStoryShop.Instance != null ? LundunStoryShop.Instance.FrontLook : LundunStoryPlaces.LagosDoor) + Vector3.up * 0.2f, tailed ? "7 SUBJECTS" : "4 SUBJECTS"));
+            () => (LundunStoryShop.Instance != null ? LundunStoryShop.Instance.FrontLook : LundunStoryPlaces.LagosDoor) + Vector3.up * 0.2f,
+            markTextNow: () => tailed ? "7 SUBJECTS" : "4 SUBJECTS"));                 // worked out when it plays: tailed is set on the drive
         run.Add(new LundunTalkPick(() => tailed
             ? new[] { new LundunLine("MARCUS", "Seven of them. Told you he'd bring his mates."), new LundunLine("MARCUS", "Your call, James. I'm with you.") }
             : new[] { new LundunLine("MARCUS", "Company. Hollis's lot, coming up the street."), new LundunLine("MARCUS", "Only four. Losing that spotter paid off. Your call, James.") }));
